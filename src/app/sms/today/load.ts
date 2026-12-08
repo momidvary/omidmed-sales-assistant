@@ -277,20 +277,26 @@ export async function loadTodayTargets(supabase: Supabase, limit = DAILY_SMS_TAR
   const targets = unique.slice(0, limit);
   const reorderPattern = configuredPatterns().some((pattern) => pattern.key === "followup");
 
-  const items: TodayTarget[] = targets.map((target) => ({
-    customerId: target.customer.id,
-    name: target.customer.name,
-    greeting: smsGreetingName(target.customer.name),
-    phone: target.customer.phone,
-    kind: target.kind,
-    kindLabel: target.kindLabel,
-    score: target.score,
-    reasons: target.reasons,
-    note: target.note,
-    draft: draftSmsText(target.kind, target.customer.name, target.topProduct),
-    // The approved pattern only fits "time to reorder" messages.
-    patternAllowed: reorderPattern && (target.kind === "reorder" || target.kind === "winback"),
-  }));
+  const items: TodayTarget[] = targets.map((target) => {
+    const prediction = data.timing.get(target.customer.id);
+    return {
+      customerId: target.customer.id,
+      name: target.customer.name,
+      greeting: smsGreetingName(target.customer.name),
+      phone: target.customer.phone,
+      kind: target.kind,
+      kindLabel: target.kindLabel,
+      score: target.score,
+      product: target.kind === "reorder" && prediction?.productKey && prediction.product
+        ? { key: prediction.productKey, label: prediction.product }
+        : null,
+      reasons: target.reasons,
+      note: target.note,
+      draft: draftSmsText(target.kind, target.customer.name, target.topProduct),
+      // The approved pattern only fits "time to reorder" messages.
+      patternAllowed: reorderPattern && (target.kind === "reorder" || target.kind === "winback"),
+    };
+  });
 
   return { items, candidates, skipped, unavailableReason, scoreById,
     dismissed: data.dismissals.error ? [] : data.dismissals.customers.sort((a, b) => a.name.localeCompare(b.name, "fa")),

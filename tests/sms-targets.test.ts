@@ -60,6 +60,16 @@ test("reasons are spelled out and the strongest signal decides the message", () 
   assert.equal(quote.kind, "quote", "an open price request outranks the routine reminder");
 });
 
+test("the near-term repeat boost requires a due product with at least two measured gaps", () => {
+  const timing = { basis: "product" as const, product: "پد", daysSinceLast: 30, intervalDays: 30,
+    progress: 1, regular: false, daysToDue: 0, intervals: 2 };
+  const score = (daysToDue: number, intervals: number) => scoreSmsTarget(base,
+    { ...quiet, timing: { ...timing, daysToDue, intervals } }, context)!.score;
+  assert.equal(score(-7, 2), score(-8, 2) + 15);
+  assert.equal(score(0, 2), score(0, 1) + 15);
+  assert.equal(scoreSmsTarget(base, { ...quiet, timing: { ...timing, progress: 0.6 } }, context), null);
+});
+
 test("value raises the rank of customers who already have a reason", () => {
   const small = scoreSmsTarget({ ...base, days_since_last_purchase: 36 }, quiet, context)!;
   const big = scoreSmsTarget({ ...base, id: "c2", days_since_last_purchase: 36, total_sales: 300_000_000 }, quiet, context)!;
@@ -84,6 +94,15 @@ test("a single purchase is a check-in; high spend describes the amount, never th
     "پیگیری پس از اولین روز خرید");
   const stock = { ...singleDay, basis: "stock" as const, leadDays: 7, reorderAt: 5, product: "بسته" };
   assert.equal(scoreSmsTarget(customer, { ...quiet, timing: stock }, context)?.kind, "reorder");
+});
+
+test("a promised contact time takes precedence over an automatic reminder", () => {
+  const promised = { ...base, next_followup_at: "2026-10-19T10:00:00+03:30" };
+  assert.equal(exclusionReason(promised, quiet, true, now, "reorder"), "تا موعد پیگیری تعیین‌شده");
+  const due = new Date(promised.next_followup_at);
+  assert.equal(exclusionReason(promised, quiet, true, due, "scheduled"), null);
+  assert.equal(scoreSmsTarget(promised, quiet, { ...context, now: due })?.kind, "scheduled");
+  assert.equal(exclusionReason(promised, { ...quiet, lastSmsAt: now.toISOString() }, true, due), "پیامک اخیر");
 });
 
 test("recent SMS or call, lost, archived and no mobile are left out", () => {
@@ -183,7 +202,7 @@ test("today's SMS list drops sent customers and refreshes to bring in the next o
   assert.match(list, /if \(ok\) router\.refresh\(\)/);
   assert.match(list, /if \(anySent\) router\.refresh\(\)/);
   const page = readFileSync("src/app/sms/today/page.tsx", "utf8");
-  assert.match(page, /loadTodayTargets\(supabase, limit\)/, "the list can grow past 20");
+  assert.match(page, /loadTodayTargets\(supabase, limit, now\)/, "the display limit and snapshot use the same ranking date");
   const load = readFileSync("src/app/sms/today/load.ts", "utf8");
   assert.match(load, /newerTwin\(customer\) \? "شماره تکراری"/, "an older record sharing a mobile with a newer buyer is left out");
 });

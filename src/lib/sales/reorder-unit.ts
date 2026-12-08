@@ -17,6 +17,12 @@ export type ReorderUnit = {
   parts: { quantity: number; keys: string[] }[];
 };
 
+/** Comparable across labels, part ordering and stock-count updates. */
+export function reorderUnitKey(unit: ReorderUnit) {
+  const parts = unit.parts.map(part => JSON.stringify([part.quantity, [...part.keys].sort()]));
+  return "kit:" + JSON.stringify(parts.sort());
+}
+
 function isQuantity(value: unknown): value is number {
   return typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
 }

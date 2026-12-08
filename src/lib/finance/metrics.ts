@@ -37,13 +37,15 @@ export function normalizeHoloBalance(input: {
 
 export type DueBucket = "today" | "overdue" | "future" | "unscheduled";
 
+const tehranDayFormatter = new Intl.DateTimeFormat("en-CA", {
+  timeZone: "Asia/Tehran",
+  year: "numeric",
+  month: "2-digit",
+  day: "2-digit",
+});
+
 export function tehranDateKey(date: Date) {
-  return new Intl.DateTimeFormat("en-CA", {
-    timeZone: "Asia/Tehran",
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-  }).format(date);
+  return tehranDayFormatter.format(date);
 }
 
 export function dueBucket(

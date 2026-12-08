@@ -155,6 +155,9 @@ export function exclusionReason(
   if (daysSince(signals.lastSmsAt, now) < SMS_COOLDOWN_DAYS) return "پیامک اخیر";
   if (kind === "winback" && daysSince(signals.lastSmsAt, now) < WINBACK_COOLDOWN_DAYS) return "پیامک اخیر";
   if (daysSince(signals.lastContactAt, now) < RECENT_CONTACT_DAYS) return "تماس اخیر";
+  if (customer.next_followup_at && Date.parse(customer.next_followup_at) > now.getTime()) {
+    return "تا موعد پیگیری تعیین‌شده";
+  }
   // A spending drop alone should not prompt a sales SMS ahead of a known product window.
   if (kind === "declining" && (timing?.basis === "product" || timing?.basis === "stock") && !timingSignal(timing)) {
     return "پیش از بازهٔ پیگیری کالا";
@@ -281,6 +284,13 @@ export function scoreSmsTarget(
   const kind: TargetKind = (["scheduled", "quote", "first_purchase", "reorder", "winback", "declining"] as const).find((item) =>
     triggers.has(item),
   )!;
+
+  // Among eligible reminders, give the near-term repeat of a known item room in the daily 20.
+  if (kind === "reorder" && timing?.basis === "product" &&
+      (timing.intervals ?? 0) >= 2 && Math.abs(timing.daysToDue) <= 7) {
+    score += 15;
+    reasons.push("اولویت بالاتر به دلیل تکرار خرید همین کالا و نزدیکی به موعد برآوردشده");
+  }
 
   let kindLabel = TARGET_KIND_LABELS[kind];
   if (kind === "first_purchase" && oneInvoice) {

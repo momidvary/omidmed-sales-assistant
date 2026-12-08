@@ -5,18 +5,16 @@ import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, useTransition } from "react";
 
 import type { DismissalChoice, DismissedCustomer } from "@/lib/sms/daily-dismissals";
+import type { ListViewTarget } from "@/lib/sms/list-view";
 import { setDailySmsDismissal } from "./actions";
 import styles from "./today.module.css";
 
-export type TodayTarget = {
-  customerId: string;
+export type TodayTarget = ListViewTarget & {
   name: string;
   /** How the SMS addresses the customer ("دکتر …" for a bare name). */
   greeting: string;
   phone: string | null;
-  kind: string;
   kindLabel: string;
-  score: number;
   reasons: string[];
   note: string | null;
   draft: string;
@@ -80,10 +78,12 @@ export default function TodaySmsList({
   targets,
   dismissed,
   unavailableReason,
+  recordView,
 }: {
   targets: TodayTarget[];
   dismissed: DismissedCustomer[];
   unavailableReason: string | null;
+  recordView: ((visibleIds: string[]) => Promise<"saved" | "stale" | "error">) | null;
 }) {
   const router = useRouter();
   const [refreshing, startRefresh] = useTransition();
@@ -97,6 +97,7 @@ export default function TodaySmsList({
   const [unchecked, setUnchecked] = useState<Set<string>>(() => new Set());
   const [sent, setSent] = useState<Set<string>>(() => new Set());
   const [historyWarning, setHistoryWarning] = useState<string | null>(null);
+  const [viewWarning, setViewWarning] = useState(false);
   const [results, setResults] = useState<Record<string, Result>>({});
   const [busy, setBusy] = useState<string | null>(null);
   const [ai, setAi] = useState<Record<string, AiSuggestion[] | "loading" | string>>({});
@@ -116,6 +117,38 @@ export default function TodaySmsList({
     document.addEventListener("visibilitychange", refreshOnReturn);
     return () => document.removeEventListener("visibilitychange", refreshOnReturn);
   }, [router]);
+
+  // Only a committed list in the visible tab counts. Ranking for the home page,
+  // link prefetching and a failed load must never look like an impression.
+  useEffect(() => {
+    if (!recordView) return;
+    const ids = targets.filter(target => !sent.has(target.customerId)).map(target => target.customerId);
+    let active = true;
+    let started = false;
+    let retry: ReturnType<typeof setTimeout>;
+    async function record() {
+      if (!active || started || document.visibilityState !== "visible") return;
+      started = true;
+      const state = await recordView!(ids).catch(() => "error");
+      if (!active) return;
+      if (state === "stale") {
+        startRefresh(() => router.refresh());
+        return;
+      }
+      setViewWarning(state !== "saved");
+      if (state === "error") {
+        started = false;
+        retry = setTimeout(record, 30_000);
+      }
+    }
+    void record();
+    document.addEventListener("visibilitychange", record);
+    return () => {
+      active = false;
+      clearTimeout(retry);
+      document.removeEventListener("visibilitychange", record);
+    };
+  }, [recordView, targets, sent, router]);
 
   const channelOf = (target: TodayTarget): Channel =>
     // A customer who stopped buying gets the personal "we miss you" text;
@@ -138,6 +171,7 @@ export default function TodaySmsList({
     <>
       {sent.size > 0 && <p className={styles.sentNote} role="status">{number.format(sent.size)} پیامک در این صفحه به سرویس ارسال شد.</p>}
       {historyWarning && <p className={styles.error} role="alert">{historyWarning}</p>}
+      {viewWarning && <p className={styles.error} role="status">ثبت این نمایش برای گزارش دقت هنوز تأیید نشده است. دوباره تلاش می‌شود.</p>}
     </>
   );
 
@@ -413,6 +447,9 @@ export default function TodaySmsList({
             )}
 
             <div className={styles.actions}>
+              <Link className={styles.secondary} href={`/customers/${target.customerId}#followup-form`}>
+                ثبت نتیجه و تاریخ پیگیری
+              </Link>
               {channel === "text" ? (
                 <button
                   type="button"

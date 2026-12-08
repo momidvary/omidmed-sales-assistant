@@ -8,7 +8,7 @@
 //   gap does not distort the way an average does.
 
 import { tehranDateKey } from "@/lib/finance/metrics";
-import { identifyProducts, unitOrders, type ItemPurchase, type ReorderUnit } from "./reorder-unit";
+import { identifyProducts, reorderUnitKey, unitOrders, type ItemPurchase, type ReorderUnit } from "./reorder-unit";
 export type { ItemPurchase } from "./reorder-unit";
 
 const DAY_MS = 86_400_000;
@@ -37,6 +37,7 @@ export type NeedPrediction = {
   regular: boolean;
   /** Product the prediction is about (product basis). */
   product: string | null;
+  productKey?: string;
   intervals?: number;
   errorDays?: number | null;
   leadDays?: number;
@@ -112,7 +113,7 @@ function stockTiming(unit: ReorderUnit, orders: Order[], today: number): NeedPre
   return {
     basis: "stock", intervalDays, daysToDue, progress: 1 - daysToDue / intervalDays,
     daysSinceLast: today - fromDay, regular: false, product: unit.label,
-    reorderAt: threshold, leadDays: unit.leadDays ?? 7,
+    productKey: reorderUnitKey(unit), reorderAt: threshold, leadDays: unit.leadDays ?? 7,
   };
 }
 
@@ -162,7 +163,7 @@ export function productRunOut(items: ItemPurchase[], lastPurchaseDate?: string) 
 
   const lastPurchase = items.reduce((last, item) => Math.max(last, dayIndex(item.date)),
     lastPurchaseDate ? dayIndex(lastPurchaseDate) : -Infinity);
-  let best: { product: string; lastDay: number; intervalDays: number; purchases: number; regular: boolean; intervals: number; orders: Order[] } | null = null;
+  let best: { product: string; productKey: string; lastDay: number; intervalDays: number; purchases: number; regular: boolean; intervals: number; orders: Order[] } | null = null;
   for (const [product, days] of byProduct) {
     const purchases = [...days.entries()].sort((a, b) => a[0] - b[0]);
     if (purchases.length < 2) continue;
@@ -172,7 +173,7 @@ export function productRunOut(items: ItemPurchase[], lastPurchaseDate?: string) 
     const { intervalDays } = estimate;
     const grace = Math.max(MIN_INTERVAL_DAYS, Math.round(intervalDays * RUN_OUT_GRACE));
     if (lastDay + intervalDays + grace < lastPurchase) continue;
-    const candidate = { product: labels.get(product)!.name, lastDay, ...estimate, purchases: purchases.length, orders: purchases };
+    const candidate = { product: labels.get(product)!.name, productKey: product, lastDay, ...estimate, purchases: purchases.length, orders: purchases };
     if (!best) {
       best = candidate;
       continue;
@@ -221,6 +222,7 @@ export function predictNeed(input: {
     const estimate = intervalFor(orders);
     return {
       ...build("product", orders[orders.length - 1][0], estimate.intervalDays, estimate.regular, input.unit.label),
+      productKey: reorderUnitKey(input.unit),
       intervals: estimate.intervals,
       errorDays: pastError(orders),
       leadDays: Math.min(input.unit.leadDays ?? 7, estimate.intervalDays - 1),
@@ -236,6 +238,7 @@ export function predictNeed(input: {
   if (runOut && (runOut.purchases >= 3 || !cycle || cycle.purchases < 3)) {
     return {
       ...build("product", runOut.lastDay, runOut.intervalDays, runOut.regular, runOut.product),
+      productKey: runOut.productKey,
       intervals: runOut.intervals,
       errorDays: pastError(runOut.orders),
     };

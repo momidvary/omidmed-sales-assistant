@@ -1,0 +1,16 @@
+.block { margin-top: 18px; }
+.caption, .method p, .responses {
+  font-size: 13px;
+  line-height: 1.9;
+  color: var(--muted);
+}
+.method { margin-top: 14px; }
+.method summary { cursor: pointer; color: var(--primary-dark); font-size: 13px; font-weight: 700; }
+.tabs { display: flex; flex-wrap: wrap; gap: 7px; margin: 15px 0; }
+.scroll { overflow-x: auto; }
+.details { border-collapse: collapse; width: 100%; font-size: 13px; text-align: right; line-height: 1.8; }
+.details td, .details th { padding: 10px 8px; border-bottom: 1px solid var(--line); vertical-align: top; }
+.details th { background: var(--surface-soft); white-space: nowrap; }
+.details small { display: block; color: var(--muted); }
+.details a, .responses a { color: var(--primary-dark); font-weight: 700; }
+.responses { margin: 12px 0 0; padding-inline-start: 20px; }
