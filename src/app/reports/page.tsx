@@ -63,6 +63,7 @@ const outcomeLabels: Record<string, string> = {
   no_answer: "پاسخ نداد",
   requested_price: "قیمت خواست",
   no_need: "فعلاً نیاز ندارد",
+  stock_remaining: "هنوز موجودی دارد",
   order_placed: "سفارش داد",
 };
 
@@ -209,6 +210,7 @@ export default async function ReportsPage({
             نمایش گزارش
           </button>
         </form>
+        <Link href="/reports/sales-coverage" className={styles.downloadSecondary}>گزارش هفتگی پیگیری خرید مجدد</Link>
         <div className={styles.rangeText}>
           <strong>{range.label}</strong>
           <br />

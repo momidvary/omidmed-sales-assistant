@@ -1,7 +1,9 @@
 import Link from "next/link";
 
 import AppShell from "@/components/app-shell";
+import { tehranDateKey } from "@/lib/finance/metrics";
 import { DAILY_SMS_TARGETS, SMS_COOLDOWN_DAYS, WINBACK_COOLDOWN_DAYS } from "@/lib/sales/sms-targets";
+import { displayedList } from "@/lib/sms/list-view";
 import { createClient } from "@/lib/supabase/server";
 
 import styles from "../sms.module.css";
@@ -24,7 +26,23 @@ export default async function TodaySmsPage({
     ? Math.min(MAX_LIMIT, Math.max(DAILY_SMS_TARGETS, requested))
     : DAILY_SMS_TARGETS;
   const supabase = await createClient();
-  const { items, candidates, skipped, unavailableReason, dismissed } = await loadTodayTargets(supabase, limit);
+  const now = new Date();
+  const listDay = tehranDateKey(now);
+  const { items, candidates, skipped, unavailableReason, dismissed } = await loadTodayTargets(supabase, limit, now);
+  const snapshot = items.map(({ customerId, kind, score, product }) => ({ customerId, kind, score, product }));
+
+  // Next encrypts the closed-over server ranking. A prefetch alone creates no evidence.
+  async function recordView(visibleIds: string[]): Promise<"saved" | "stale" | "error"> {
+    "use server";
+    if (unavailableReason) return "error";
+    if (tehranDateKey(new Date()) !== listDay) return "stale";
+    const displayed = displayedList(snapshot, visibleIds);
+    if (!displayed) return "error";
+    const db = await createClient();
+    const { error } = await db.from("daily_sms_list_views").insert({ list_day: listDay, items: displayed });
+    // Reopening, retrying or a second tab can submit the same snapshot concurrently.
+    return !error || error.code === "23505" ? "saved" : "error";
+  }
 
   return (
     <AppShell active="sms-today" title="پیامک‌های امروز" subtitle="مشتری‌هایی که امروز ارزش پیام دادن دارند">
@@ -54,6 +72,7 @@ export default async function TodaySmsPage({
               `پیامک در ${number.format(SMS_COOLDOWN_DAYS)} روز اخیر (مشتری دورشده: ${number.format(WINBACK_COOLDOWN_DAYS)} روز)`,
             ],
             ["تماس اخیر", "تماس در هفته اخیر"],
+            ["تا موعد پیگیری تعیین‌شده", "هنوز موعد تعیین‌شده نرسیده"],
             ["پیش از بازهٔ پیگیری کالا", "هنوز تا پیگیری کالا مانده"],
             ["موبایل ندارد", "بدون موبایل معتبر"],
             ["از دست رفته", "از دست رفته"],
@@ -64,7 +83,8 @@ export default async function TodaySmsPage({
         </p>
       )}
 
-      <TodaySmsList targets={items} dismissed={dismissed} unavailableReason={unavailableReason} />
+      <TodaySmsList targets={items} dismissed={dismissed} unavailableReason={unavailableReason}
+        recordView={unavailableReason ? null : recordView} />
 
       {candidates > items.length && limit < MAX_LIMIT ? (
         <Link className={todayStyles.more} href={`/sms/today?limit=${Math.min(MAX_LIMIT, limit + DAILY_SMS_TARGETS)}`}>

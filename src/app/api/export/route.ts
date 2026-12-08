@@ -52,6 +52,7 @@ const outcomeLabels: Record<string, string> = {
   no_answer: "پاسخ نداد",
   requested_price: "قیمت خواست",
   no_need: "فعلاً نیاز ندارد",
+  stock_remaining: "هنوز موجودی دارد",
   order_placed: "سفارش داد",
   follow_up_later: "پیگیری بعدی",
   payment_pending: "تسویه باقی‌مانده",

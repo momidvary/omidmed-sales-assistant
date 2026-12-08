@@ -131,6 +131,7 @@ const outcomeLabels: Record<string, string> = {
   no_answer: "پاسخ نداد",
   requested_price: "قیمت خواست",
   no_need: "فعلاً نیاز ندارد",
+  stock_remaining: "هنوز موجودی دارد",
   order_placed: "سفارش ثبت شد",
   follow_up_later: "بعداً پیگیری شود",
   payment_pending: "پیگیری تسویه",
@@ -442,6 +443,8 @@ async function saveFollowup(formData: FormData) {
   revalidatePath("/");
   revalidatePath("/customers");
   revalidatePath("/quotes");
+  revalidatePath("/sms/today");
+  revalidatePath("/reports/sales-coverage");
   revalidatePath(`/customers/${customerId}`);
 
   redirect(`/customers/${customerId}?saved=1#activity`);
@@ -1169,6 +1172,7 @@ export default async function CustomerPage({
                 <option value="no_need">
                   فعلاً نیاز ندارد
                 </option>
+                <option value="stock_remaining">هنوز موجودی دارد</option>
                 <option value="order_placed">
                   سفارش ثبت شد
                 </option>
