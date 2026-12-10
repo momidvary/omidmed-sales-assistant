@@ -8,7 +8,7 @@ import { readHistory } from "@/lib/supabase/read-history";
 import { createClient } from "@/lib/supabase/server";
 
 import sales from "../sales.module.css";
-import { SUGGESTED_INTRO_SMS } from "./intro-copy";
+import { INTRO_OFFERS, PAD_INTRO_SMS } from "./intro-copy";
 import styles from "./intro.module.css";
 import IntroTemplateEditor from "./template-editor";
 
@@ -65,7 +65,10 @@ export default async function ProspectIntroductions({ searchParams }: {
       .or("request_success.eq.true,delivery_status.eq.unknown").order("id").range(from, to)),
     supabase.from("prospect_intro_templates").select("message_text").maybeSingle(),
   ]);
-  const defaultText = template.data?.message_text ?? SUGGESTED_INTRO_SMS;
+  const defaultText = template.data?.message_text ?? PAD_INTRO_SMS;
+  const presets = INTRO_OFFERS.some(offer => offer.text === defaultText)
+    ? INTRO_OFFERS
+    : [...INTRO_OFFERS, { label: "متن پیش‌فرض تیم", text: defaultText }];
   const failed = customers.error || introductions.error;
   const byMobile = new Map(introductions.rows.map(row => [row.recipient, row]));
   const grouped = new Map<string, { city: string; leads: Lead[] }>();
@@ -179,7 +182,7 @@ export default async function ProspectIntroductions({ searchParams }: {
               </div>
               {selected.mobile && selected.ready && (
                 <SingleSmsComposer key={selected.id} customerId={selected.id} customerName={selected.name}
-                  phone={selected.mobile} source="prospect_intro" defaultText={defaultText} />
+                  phone={selected.mobile} source="prospect_intro" defaultText={defaultText} presets={presets} />
               )}
             </div>
           ) : <p className={styles.hint}>برای آماده‌کردن پیام یا دیدن سابقهٔ یک کلینیک، آن را از فهرست انتخاب کنید.</p>}

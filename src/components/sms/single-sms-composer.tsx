@@ -3,6 +3,7 @@
 import { useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import AiSmsSuggester from "./ai-sms-suggester";
+import SmsTextPresets, { type SmsTextPreset } from "./sms-text-presets";
 import styles from "./sms.module.css";
 
 type Props = {
@@ -14,6 +15,7 @@ type Props = {
   campaignMemberId?: string | null;
   opportunityId?: string | null;
   defaultText?: string;
+  presets?: readonly SmsTextPreset[];
   compact?: boolean;
 };
 
@@ -26,6 +28,7 @@ export default function SingleSmsComposer({
   campaignMemberId,
   opportunityId,
   defaultText,
+  presets,
   compact = false,
 }: Props) {
   const router = useRouter();
@@ -155,6 +158,10 @@ export default function SingleSmsComposer({
                 setMessage(null);
               }}
             />
+          ) : null}
+
+          {presets?.length ? (
+            <SmsTextPresets presets={presets} text={text} onSelect={setText} disabled={loading} />
           ) : null}
 
           <label>

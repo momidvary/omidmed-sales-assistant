@@ -72,6 +72,37 @@
   resize: vertical;
 }
 
+.presets {
+  border: 0;
+  margin: 0;
+  padding: 0;
+  min-width: 0;
+}
+
+.presets legend {
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.presets button {
+  margin-block-start: 5px;
+  margin-inline-end: 6px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 6px 12px;
+  background: var(--surface);
+  color: var(--primary-dark);
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.presets button[aria-pressed="true"] {
+  border-color: var(--primary-dark);
+  background: var(--primary-dark);
+  color: #fff;
+}
+
 .composer input:focus,
 .composer textarea:focus,
 .campaignBox textarea:focus,
