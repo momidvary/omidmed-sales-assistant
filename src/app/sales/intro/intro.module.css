@@ -72,7 +72,6 @@
 .templateForm { display: grid; gap: 8px; margin-top: 12px; font-size: 13px; }
 .templateForm textarea { width: 100%; padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px; font: inherit; resize: vertical; }
 .templateForm small { color: var(--muted); line-height: 1.8; }
-.templateActions button.suggested { border-color: var(--line); background: #fff; color: var(--primary-dark); }
 .templateActions button:disabled { opacity: 0.6; cursor: wait; }
 .templateNotice { margin: 0; color: var(--primary-dark); }
 .templateNotice[role="alert"] { color: #9d4034; }
