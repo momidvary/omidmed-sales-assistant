@@ -5,7 +5,7 @@ import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
 import { getTeamContext } from "@/lib/team";
 
-import { INTRO_SMS_LIMIT, type TemplateResult } from "./template";
+import { INTRO_SMS_LIMIT, type TemplateResult } from "./intro-copy";
 
 export async function saveIntroTemplate(_previous: TemplateResult, formData: FormData): Promise<TemplateResult> {
   const rawText = formData.get("message_text");

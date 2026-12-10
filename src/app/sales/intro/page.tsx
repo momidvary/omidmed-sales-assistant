@@ -10,7 +10,7 @@ import { createClient } from "@/lib/supabase/server";
 import sales from "../sales.module.css";
 import styles from "./intro.module.css";
 import IntroTemplateEditor from "./template-editor";
-import { SUGGESTED_INTRO_SMS } from "./template";
+import { SUGGESTED_INTRO_SMS } from "./intro-copy";
 
 const path = "/sales/intro";
 const noCity = "شهر ثبت نشده";

@@ -4,7 +4,7 @@ import { useActionState, useState } from "react";
 
 import { saveIntroTemplate } from "./actions";
 import styles from "./intro.module.css";
-import { INTRO_SMS_LIMIT, SUGGESTED_INTRO_SMS, type TemplateResult } from "./template";
+import { INTRO_SMS_LIMIT, SUGGESTED_INTRO_SMS, type TemplateResult } from "./intro-copy";
 
 const initialState: TemplateResult = { status: "idle", text: "" };
 
