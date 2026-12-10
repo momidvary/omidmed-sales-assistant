@@ -1,0 +1,26 @@
+.filters {
+  display: flex;
+  align-items: end;
+  flex-wrap: wrap;
+  gap: 12px;
+  padding: 14px;
+  background: #fff;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+}
+
+.filters label { display: grid; gap: 6px; font-size: 13px; }
+.filters select, .filters button { font: inherit; padding: 7px 12px; border-radius: 8px; border: 1px solid var(--line); }
+.filters .checkbox { display: flex; align-items: center; gap: 6px; min-height: 36px; }
+.filters button { background: var(--primary-dark); color: white; cursor: pointer; }
+.filters a { padding-block: 7px; color: var(--primary-dark); }
+.group { margin-top: 20px; }
+.group h2 { font-size: 18px; margin-bottom: 12px; }
+.group h2 span { font-size: 12px; color: var(--muted); margin-inline-start: 9px; }
+.cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 255px), 1fr)); gap: 12px; }
+.card { padding: 14px; border: 1px solid var(--line); border-radius: 14px; background: #fff; }
+.card h3 { font-size: 15px; margin: 0 0 9px; }
+.card b { display: inline-block; font-size: 13px; }
+.card small { display: block; color: var(--muted); margin-block: 6px; }
+.actions { display: flex; gap: 12px; margin-block: 9px; font-size: 13px; }
+.actions a, .card h3 a { color: var(--primary-dark); }

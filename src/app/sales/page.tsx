@@ -526,6 +526,7 @@ export default async function SalesPipelinePage({
           <Link href="/customers/new?type=prospect">
             + افزودن مشتری بالقوه
           </Link>
+          <Link href="/sales/intro">پیامک معرفی به کلینیک‌ها</Link>
           <Link href="/">مرکز فروش امروز</Link>
         </div>
       </section>

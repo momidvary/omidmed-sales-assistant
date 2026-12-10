@@ -1,6 +1,7 @@
 "use client";
 
 import { useMemo, useRef, useState } from "react";
+import { useRouter } from "next/navigation";
 import AiSmsSuggester from "./ai-sms-suggester";
 import styles from "./sms.module.css";
 
@@ -8,7 +9,7 @@ type Props = {
   customerId?: string;
   customerName?: string;
   phone?: string | null;
-  source?: "manual" | "customer" | "quote" | "campaign" | "accounting";
+  source?: "manual" | "customer" | "quote" | "campaign" | "accounting" | "prospect_intro";
   campaignId?: string | null;
   campaignMemberId?: string | null;
   opportunityId?: string | null;
@@ -27,6 +28,8 @@ export default function SingleSmsComposer({
   defaultText,
   compact = false,
 }: Props) {
+  const router = useRouter();
+  const isIntroduction = source === "prospect_intro";
   const initialText = useMemo(
     () =>
       defaultText ||
@@ -101,6 +104,7 @@ export default function SingleSmsComposer({
           result.warning ||
           `پیامک ارسال شد${result.recId ? `؛ شناسه ${result.recId}` : ""}.`,
       });
+      if (isIntroduction) router.refresh();
     } catch (error) {
       setMessage({
         type: "error",
@@ -118,7 +122,7 @@ export default function SingleSmsComposer({
         type="button"
         onClick={() => setOpen((value) => !value)}
       >
-        {open ? "بستن پیامک" : "ارسال پیامک"}
+        {open ? "بستن پیامک" : isIntroduction ? "آماده‌سازی پیامک معرفی" : "ارسال پیامک"}
       </button>
 
       {open ? (
@@ -140,7 +144,7 @@ export default function SingleSmsComposer({
             </div>
           )}
 
-          {customerId ? (
+          {customerId && !isIntroduction ? (
             <AiSmsSuggester
               mode="customer"
               customerId={customerId}
@@ -166,7 +170,9 @@ export default function SingleSmsComposer({
             {new Intl.NumberFormat("fa-IR").format(text.length)} نویسه
           </div>
 
-          {customerId ? (
+          {isIntroduction ? (
+            <p className={styles.counter}>عبارت «لغو۱۱» خودکار به آخر پیامک اضافه می‌شود.</p>
+          ) : customerId ? (
             <label className={styles.checkbox}>
               <input
                 type="checkbox"
@@ -190,7 +196,7 @@ export default function SingleSmsComposer({
           <button
             className={styles.sendButton}
             type="button"
-            disabled={loading}
+            disabled={loading || (isIntroduction && message?.type === "success")}
             onClick={send}
           >
             {loading ? "در حال ارسال..." : "تأیید و ارسال پیامک"}
