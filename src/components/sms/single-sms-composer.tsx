@@ -45,7 +45,8 @@ export default function SingleSmsComposer({
         : "reorder";
 
   const [open, setOpen] = useState(false);
-  const [text, setText] = useState(initialText);
+  const [draft, setText] = useState<string | null>(isIntroduction ? null : initialText);
+  const text = draft ?? initialText;
   const [manualMobile, setManualMobile] = useState(phone || "");
   const [scheduleFollowup, setScheduleFollowup] = useState(true);
   const [loading, setLoading] = useState(false);
@@ -157,7 +158,7 @@ export default function SingleSmsComposer({
           ) : null}
 
           <label>
-            متن پیامک
+            {isIntroduction ? "متن پیامک این کلینیک" : "متن پیامک"}
             <textarea
               rows={compact ? 4 : 6}
               maxLength={1500}

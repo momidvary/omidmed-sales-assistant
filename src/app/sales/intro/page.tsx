@@ -9,11 +9,12 @@ import { createClient } from "@/lib/supabase/server";
 
 import sales from "../sales.module.css";
 import styles from "./intro.module.css";
+import IntroTemplateEditor from "./template-editor";
+import { SUGGESTED_INTRO_SMS } from "./template";
 
 const path = "/sales/intro";
 const noCity = "شهر ثبت نشده";
 const number = new Intl.NumberFormat("fa-IR");
-const defaultText = "برای دریافت لیست قیمت پد و پک فیزیوتراپی، در واتس‌اپ امیدمد بنویسید «لیست»\nwa.me/989022594880";
 
 type Prospect = {
   id: string;
@@ -34,7 +35,7 @@ export default async function ProspectIntroductions({ searchParams }: {
 }) {
   const params = await searchParams;
   const supabase = await createClient();
-  const [customers, introductions] = await Promise.all([
+  const [customers, introductions, template] = await Promise.all([
     readHistory<Prospect>((from, to) => supabase.from("customers")
       .select("id,name,phone,city,lead_source")
       .eq("status", "prospect").is("archived_at", null)
@@ -43,7 +44,9 @@ export default async function ProspectIntroductions({ searchParams }: {
     readHistory<Introduction>((from, to) => supabase.from("sms_messages")
       .select("recipient,request_success,delivery_status").eq("source", "prospect_intro")
       .or("request_success.eq.true,delivery_status.eq.unknown").order("id").range(from, to)),
+    supabase.from("prospect_intro_templates").select("message_text").maybeSingle(),
   ]);
+  const defaultText = template.data?.message_text ?? SUGGESTED_INTRO_SMS;
   const failed = customers.error || introductions.error;
   const byMobile = new Map(introductions.rows.map(row => [row.recipient, row]));
   const grouped = new Map<string, { city: string; leads: Prospect[] }>();
@@ -67,6 +70,9 @@ export default async function ProspectIntroductions({ searchParams }: {
 
   return (
     <AppShell active="sales" title="پیامک معرفی به کلینیک‌ها" subtitle="کلینیک‌های تازه برای اولین ارتباط، به تفکیک شهر">
+      {template.error ? (
+        <p role="alert" className={sales.error}>متن ذخیره‌شده خوانده نشد. فعلاً متن پیشنهادی برنامه در کارت‌ها نمایش داده می‌شود.</p>
+      ) : <IntroTemplateEditor initialText={defaultText} />}
       <form className={styles.filters} method="get" action={path}>
         <label>شهر
           <select name="city" defaultValue={city}>
