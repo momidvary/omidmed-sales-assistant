@@ -99,12 +99,13 @@ export async function POST(request: Request) {
     phone: string | null;
     status: string;
     archived_at: string | null;
+    lead_stage: string | null;
   } | null = null;
 
   if (customerId) {
     const { data, error } = await supabase
       .from("customers")
-      .select("id,name,phone,status,archived_at")
+      .select("id,name,phone,status,archived_at,lead_stage")
       .eq("id", customerId)
       .single();
 
@@ -119,8 +120,9 @@ export async function POST(request: Request) {
   }
 
   if (isIntroduction && (customer?.status !== "prospect" || customer.archived_at ||
+      (customer.lead_stage && customer.lead_stage !== "new") ||
       campaignId || campaignMemberId || opportunityId)) {
-    return NextResponse.json({ error: "پیامک معرفی مخصوص مشتری بالقوهٔ فعال است." }, { status: 400 });
+    return NextResponse.json({ error: "پیامک معرفی برای مشتری بالقوه در مرحلهٔ «سرنخ جدید» در دسترس است." }, { status: 400 });
   }
 
   const mobile = normalizeIranMobile(
