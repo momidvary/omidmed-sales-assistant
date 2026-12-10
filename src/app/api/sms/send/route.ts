@@ -21,6 +21,7 @@ const allowedSources = new Set([
   "quote",
   "campaign",
   "accounting",
+  "prospect_intro",
 ]);
 const uuidPattern =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -78,9 +79,10 @@ export async function POST(request: Request) {
   const source = allowedSources.has(sourceValue)
     ? sourceValue
     : "manual";
+  const isIntroduction = source === "prospect_intro";
   // Promotional text on the public line must carry the opt-out marker.
   const text =
-    source === "campaign" || body.marketing === true ? ensureSingleSmsOptOut(rawText) : rawText;
+    source === "campaign" || isIntroduction || body.marketing === true ? ensureSingleSmsOptOut(rawText) : rawText;
   const scheduleFollowup = body.scheduleFollowup !== false;
   const clientRequestId = clean(body.clientRequestId, 80);
 
@@ -95,12 +97,14 @@ export async function POST(request: Request) {
     id: string;
     name: string;
     phone: string | null;
+    status: string;
+    archived_at: string | null;
   } | null = null;
 
   if (customerId) {
     const { data, error } = await supabase
       .from("customers")
-      .select("id,name,phone")
+      .select("id,name,phone,status,archived_at")
       .eq("id", customerId)
       .single();
 
@@ -111,11 +115,12 @@ export async function POST(request: Request) {
       );
     }
 
-    customer = data as {
-      id: string;
-      name: string;
-      phone: string | null;
-    };
+    customer = data;
+  }
+
+  if (isIntroduction && (customer?.status !== "prospect" || customer.archived_at ||
+      campaignId || campaignMemberId || opportunityId)) {
+    return NextResponse.json({ error: "پیامک معرفی مخصوص مشتری بالقوهٔ فعال است." }, { status: 400 });
   }
 
   const mobile = normalizeIranMobile(
@@ -185,6 +190,12 @@ export async function POST(request: Request) {
               : "DUPLICATE_REQUEST",
         },
         { status: existing.request_success ? 200 : 409 },
+      );
+    }
+    if (isIntroduction && pendingError?.code === "23505") {
+      return NextResponse.json(
+        { error: "پیامک معرفی برای این شماره قبلاً ثبت شده یا نتیجهٔ ارسالش در انتظار بررسی است." },
+        { status: 409 },
       );
     }
     return NextResponse.json(
@@ -269,7 +280,7 @@ export async function POST(request: Request) {
     );
   }
 
-  if (providerResult.success) {
+  if (providerResult.success && !isIntroduction) {
     const nextFollowupAt = scheduleFollowup
       ? addTehranDaysAtTen(3)
       : null;
