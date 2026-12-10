@@ -96,6 +96,9 @@ export default function SingleSmsComposer({
       };
 
       if (!response.ok || !result.success) {
+        if (isIntroduction && (result.code === "PROVIDER_RESULT_UNKNOWN" || result.code === "PROSPECT_ALREADY_CONTACTED")) {
+          router.refresh();
+        }
         if (result.code !== "PROVIDER_RESULT_UNKNOWN") requestIdRef.current = null;
         throw new Error(result.error || "ارسال پیامک انجام نشد.");
       }

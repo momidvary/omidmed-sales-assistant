@@ -196,7 +196,7 @@ export async function POST(request: Request) {
     }
     if (isIntroduction && pendingError?.code === "23505") {
       return NextResponse.json(
-        { error: "پیامک معرفی برای این شماره قبلاً ثبت شده یا نتیجهٔ ارسالش در انتظار بررسی است." },
+        { code: "PROSPECT_ALREADY_CONTACTED", error: "برای این کلینیک یا شماره قبلاً پیامک ثبت شده یا نتیجهٔ ارسال در انتظار بررسی است." },
         { status: 409 },
       );
     }
