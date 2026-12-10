@@ -26,6 +26,7 @@ case "${1:-fresh}" in
   fresh)
     reset_db migtest_fresh
     apply_upto migtest_fresh 999
+    $PSQL -d migtest_fresh -f "$HERE/prospect_intro_queue.sql" >/dev/null
     echo "FRESH_OK"
     ;;
   upgrade)

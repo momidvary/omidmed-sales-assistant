@@ -10,6 +10,7 @@ import { createClient } from "@/lib/supabase/server";
 import sales from "../sales.module.css";
 import { INTRO_OFFERS, PAD_INTRO_SMS } from "./intro-copy";
 import styles from "./intro.module.css";
+import RefreshQueue from "./refresh-queue";
 import IntroTemplateEditor from "./template-editor";
 
 const path = "/sales/intro";
@@ -47,15 +48,16 @@ function deliveryLabel(row: SmsStatus) {
 function leadStatus(lead: Lead) {
   if (lead.intro) return deliveryLabel(lead.intro);
   if (lead.lead_stage && stages[lead.lead_stage]) return stages[lead.lead_stage];
-  return lead.mobile ? "آمادهٔ پیامک معرفی" : "موبایل ثبت نشده";
+  if (!lead.mobile) return "موبایل ثبت نشده";
+  return lead.ready ? "در فهرست امروز" : "خارج از فهرست امروز";
 }
 
 export default async function ProspectIntroductions({ searchParams }: {
-  searchParams: Promise<{ city?: string; ready?: string; clinic?: string; history?: string }>;
+  searchParams: Promise<{ city?: string; view?: string; clinic?: string; history?: string }>;
 }) {
   const params = await searchParams;
   const supabase = await createClient();
-  const [customers, introductions, template] = await Promise.all([
+  const [customers, introductions, template, queue] = await Promise.all([
     readHistory<Prospect>((from, to) => supabase.from("customers")
       .select("id,name,phone,city,lead_source,lead_stage")
       .eq("status", "prospect").is("archived_at", null)
@@ -64,12 +66,15 @@ export default async function ProspectIntroductions({ searchParams }: {
       .select("recipient,request_success,delivery_status").eq("source", "prospect_intro")
       .or("request_success.eq.true,delivery_status.eq.unknown").order("id").range(from, to)),
     supabase.from("prospect_intro_templates").select("message_text").maybeSingle(),
+    supabase.rpc("daily_prospect_intro_queue"),
   ]);
   const defaultText = template.data?.message_text ?? PAD_INTRO_SMS;
   const presets = INTRO_OFFERS.some(offer => offer.text === defaultText)
     ? INTRO_OFFERS
     : [...INTRO_OFFERS, { label: "متن پیش‌فرض تیم", text: defaultText }];
-  const failed = customers.error || introductions.error;
+  const failed = customers.error || introductions.error || queue.error;
+  const today = new Map((queue.data as { id: string; phone: string }[] | null ?? [])
+    .map(row => [row.id, row.phone]));
   const byMobile = new Map(introductions.rows.map(row => [row.recipient, row]));
   const grouped = new Map<string, { city: string; leads: Lead[] }>();
   for (const customer of customers.rows) {
@@ -78,19 +83,19 @@ export default async function ProspectIntroductions({ searchParams }: {
     const group = grouped.get(key) ?? { city, leads: [] };
     const mobile = normalizeIranMobile(customer.phone);
     const intro = mobile ? byMobile.get(mobile) : undefined;
-    const ready = Boolean(mobile && !intro && (!customer.lead_stage || customer.lead_stage === "new"));
+    const ready = Boolean(mobile && today.get(customer.id) === mobile && !intro);
     group.leads.push({ ...customer, mobile, intro, ready });
     grouped.set(key, group);
   }
   const groups = [...grouped].sort((a, b) => a[1].city.localeCompare(b[1].city, "fa"));
   const city = typeof params.city === "string" && grouped.has(params.city) ? params.city : "";
-  const readyOnly = params.ready === "1";
+  const showAll = params.view === "all";
   const inCity = groups.filter(([key]) => !city || key === city);
   const visible = inCity.map(([key, group]) => ({
     key,
     city: group.city,
-    leads: readyOnly ? group.leads.filter(lead => lead.ready)
-      : group.leads.toSorted((a, b) => Number(b.ready) - Number(a.ready)),
+    leads: showAll ? group.leads.toSorted((a, b) => Number(b.ready) - Number(a.ready))
+      : group.leads.filter(lead => lead.ready),
   })).filter(group => group.leads.length);
   // Keep the selected clinic in the message pane after it leaves the ready list.
   const selected = failed ? undefined : inCity.flatMap(([, group]) => group.leads).find(lead => lead.id === params.clinic);
@@ -104,7 +109,7 @@ export default async function ProspectIntroductions({ searchParams }: {
     { count: "exact" },
   );
   if (selected?.mobile) {
-    query.or(`customer_id.eq.${selected.id},and(source.eq.prospect_intro,recipient.eq.${selected.mobile})`);
+    query.or(`customer_id.eq.${selected.id},recipient.eq.${selected.mobile}`);
   } else if (selected) {
     query.eq("customer_id", selected.id);
   } else {
@@ -117,7 +122,7 @@ export default async function ProspectIntroductions({ searchParams }: {
   function messageLink(clinic?: string, historyPage = 1) {
     const query = new URLSearchParams();
     if (city) query.set("city", city);
-    if (readyOnly) query.set("ready", "1");
+    if (showAll) query.set("view", "all");
     if (clinic) query.set("clinic", clinic);
     if (historyPage > 1) query.set("history", String(historyPage));
     return `${path}${query.size ? `?${query}` : ""}#intro-messages`;
@@ -125,6 +130,7 @@ export default async function ProspectIntroductions({ searchParams }: {
 
   return (
     <AppShell active="sales" title="پیامک معرفی به کلینیک‌ها" subtitle="انتخاب کلینیک، آماده‌سازی پیام معرفی و بررسی وضعیت تحویل">
+      <RefreshQueue />
       <div className={styles.workspace}>
         <section className={styles.panel} aria-labelledby="intro-prospects-heading">
           <header className={styles.panelHeader}>
@@ -138,11 +144,17 @@ export default async function ProspectIntroductions({ searchParams }: {
                 {groups.map(([key, group]) => <option key={key} value={key}>{group.city}</option>)}
               </select>
             </label>
-            <label className={styles.checkbox}>
-              <input type="checkbox" name="ready" value="1" defaultChecked={readyOnly} /> فقط آمادهٔ پیامک معرفی
+            <label>فهرست
+              <select name="view" defaultValue={showAll ? "all" : "today"}>
+                <option value="today">پیشنهادهای امروز</option>
+                <option value="all">همهٔ پرونده‌ها و سوابق</option>
+              </select>
             </label>
             <button type="submit">نمایش</button>
           </form>
+          {!failed && !showAll && <p className={styles.hint}>
+            {number.format(visible.reduce((sum, group) => sum + group.leads.length, 0))} کلینیک آماده در این نما · سهمیهٔ روزانهٔ تیم ۲۰ کلینیک است.
+          </p>}
           {failed ? (
             <p role="alert" className={sales.error}>فهرست کلینیک‌ها یا وضعیت ارسال خوانده نشد.</p>
           ) : visible.length === 0 ? (
