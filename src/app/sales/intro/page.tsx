@@ -190,6 +190,7 @@ export default async function ProspectIntroductions({ searchParams }: {
       toolbar={<ProvincePicker action={path} value={province} options={provinceOptions} />}>
       <RefreshQueue />
       <nav className={styles.filters} aria-label="کارهای دیگر">
+        <Link href="/sales/intro/collect">جمع‌آوری خودکار از اینترنت</Link>
         <Link href="/sales/intro/import">افزودن یکجای مشتری بالقوه</Link>
         <Link href="/sales">قیف فروش</Link>
       </nav>

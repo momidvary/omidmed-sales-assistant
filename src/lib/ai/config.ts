@@ -8,6 +8,7 @@ export type AiFeature =
   | "assistant"
   | "content"
   | "sms_suggest"
+  | "prospect_search"
   | "image";
 
 export type AiConfigErrorCode =
@@ -22,6 +23,7 @@ const MODEL_ENV_CHAIN: Record<AiFeature, readonly string[]> = {
   assistant: ["OPENAI_ASSISTANT_MODEL", "OPENAI_MODEL"],
   content: ["OPENAI_CONTENT_MODEL", "OPENAI_MODEL"],
   sms_suggest: ["OPENAI_SMS_MODEL", "OPENAI_MODEL"],
+  prospect_search: ["OPENAI_PROSPECT_MODEL", "OPENAI_MODEL"],
   image: ["OPENAI_IMAGE_MODEL"],
 };
 
@@ -29,6 +31,7 @@ const FEATURE_LABEL: Record<AiFeature, string> = {
   assistant: "دستیار فروش",
   content: "استودیو محتوا",
   sms_suggest: "پیشنهاد پیامک",
+  prospect_search: "جست‌وجوی مشتری بالقوه",
   image: "تولید تصویر",
 };
 
