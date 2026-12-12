@@ -186,13 +186,13 @@ export default async function ProspectIntroductions({ searchParams }: {
   }
 
   return (
-    <AppShell active="sales" title="پیامک معرفی به کلینیک‌ها" subtitle="روزی ۵۰ کلینیک تازه؛ هر کلینیکی که پیامک بگیرد به ستون پیامک‌گرفته‌ها می‌رود"
+    <AppShell active="sales" title="مشتریان بالقوه" subtitle="روزی ۵۰ کلینیک تازه؛ هر کلینیکی که پیامک بگیرد به ستون پیامک‌گرفته‌ها می‌رود"
       toolbar={<ProvincePicker action={path} value={province} options={provinceOptions} />}>
       <RefreshQueue />
       <nav className={styles.filters} aria-label="کارهای دیگر">
         <Link href="/sales/intro/collect">جمع‌آوری خودکار از اینترنت</Link>
         <Link href="/sales/intro/import">افزودن یکجای مشتری بالقوه</Link>
-        <Link href="/sales">قیف فروش</Link>
+        <Link href="/sales">قیف فروش (مرحله‌های پیگیری)</Link>
       </nav>
       {failed ? (
         <p role="alert" className={sales.error}>فهرست کلینیک‌ها یا وضعیت ارسال خوانده نشد.</p>
