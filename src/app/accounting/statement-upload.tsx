@@ -68,9 +68,10 @@ export default function StatementUpload() {
     setBusy(true);
     setFailure(null);
     try {
-      const result = (await post(file, "import")) as { inserted: number; duplicates: number; autoCategorized: number };
+      const result = (await post(file, "import")) as { inserted: number; duplicates: number; autoCategorized: number; mergedFromSms?: number };
       setDone(
         `${number.format(result.inserted)} تراکنش جدید ثبت شد` +
+          (result.mergedFromSms ? `، ${number.format(result.mergedFromSms)} تراکنش که از پیامک ثبت شده بود با جزئیات صورت‌حساب کامل شد` : "") +
           (result.duplicates ? `، ${number.format(result.duplicates)} تراکنش تکراری بود و دوباره ثبت نشد` : "") +
           (result.autoCategorized ? `، ${number.format(result.autoCategorized)} برداشت خودکار دسته‌بندی شد` : "") +
           ".",

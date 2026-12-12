@@ -230,3 +230,24 @@ export async function deleteRule(formData: FormData) {
   const { error } = await supabase.from("bank_counterparty_rules").delete().eq("id", ruleId);
   finish(back, error ? "error=save" : "saved=rule-deleted");
 }
+
+/** Names a bank account ("حساب شرکت نوین توانبخش") on the bank SMS page. */
+export async function saveBankAccountLabel(formData: FormData) {
+  const supabase = await createClient();
+  const id = clean(formData.get("account_id"), 40);
+  const label = clean(formData.get("label"), 80);
+  if (!uuidPattern.test(id)) finish("/accounting/sms", "error=invalid");
+  const { error } = await supabase.from("bank_accounts").update({ label: label || null }).eq("id", id);
+  if (error) finish("/accounting/sms", "error=save");
+  finish("/accounting/sms", "saved=account");
+}
+
+/** Hides an SMS that could not be read (e.g. a balance notice). */
+export async function ignoreBankSms(formData: FormData) {
+  const supabase = await createClient();
+  const id = clean(formData.get("sms_id"), 40);
+  if (!uuidPattern.test(id)) finish("/accounting/sms", "error=invalid");
+  const { error } = await supabase.from("bank_sms_messages").update({ status: "ignored" }).eq("id", id).eq("status", "unread");
+  if (error) finish("/accounting/sms", "error=save");
+  finish("/accounting/sms", "saved=sms-ignored");
+}

@@ -195,10 +195,12 @@ export default async function DepositsPage({
               <article key={tx.id} className={styles.card}>
                 {head}
                 <p className={styles.description}>
+                  {tx.description ? `${tx.description} · ` : ""}
                   {tx.customer_id
                     ? `مشتری: ${reviewedCustomerNames.get(tx.customer_id) ?? "—"}`
                     : bankCategory(tx.category)?.label ?? (view === "ignored" ? "کنار گذاشته شده" : "—")}
                   {invoices.length ? ` · پرداخت: ${invoices.join("، ")}` : ""}
+                  {tx.category_source === "auto" ? " · تأیید خودکار (مبلغ دقیقاً با فاکتور جور بود)" : ""}
                   {tx.user_note ? ` · ${tx.user_note}` : ""}
                 </p>
                 <form action={reopenTransaction} className={styles.inlineForm}>

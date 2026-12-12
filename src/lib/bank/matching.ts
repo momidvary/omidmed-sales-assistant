@@ -313,3 +313,27 @@ export const SETTLEMENT_LABELS: Record<SettlementState, string> = {
   customer_clear: "حساب مشتری در هلو بدهکار نیست",
   open: "پرداختی پیدا نشد",
 };
+
+/**
+ * A deposit that may be confirmed without asking: exactly one customer has
+ * open invoices adding up to the exact amount, issued within `maxDays` of
+ * the deposit, and no other customer is suggested with invoices. Anything
+ * less certain stays in the review queue.
+ */
+export function autoConfirmChoice(
+  suggestions: DepositSuggestion[],
+  openInvoices: OpenInvoice[],
+  depositDate: string,
+  maxDays = 3,
+): { customerId: string; invoiceIds: string[] } | null {
+  const withInvoices = suggestions.filter((suggestion) => suggestion.invoiceIds.length);
+  if (withInvoices.length !== 1) return null;
+  const [choice] = withInvoices;
+  if (!choice.reasons.some((reason) => reason.startsWith("مبلغ دقیقاً") || reason.startsWith("مبلغ برابر جمع"))) {
+    return null;
+  }
+  const byId = new Map(openInvoices.map((invoice) => [invoice.id, invoice]));
+  const chosen = choice.invoiceIds.map((id) => byId.get(id));
+  if (chosen.some((invoice) => !invoice || daysApart(invoice.invoice_date, depositDate) > maxDays)) return null;
+  return { customerId: choice.customerId, invoiceIds: choice.invoiceIds };
+}

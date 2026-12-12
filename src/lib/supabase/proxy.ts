@@ -37,9 +37,10 @@ export async function updateSession(request: NextRequest) {
   const isAuthenticated = Boolean(data?.claims);
   const isLoginPage = request.nextUrl.pathname.startsWith("/login");
   const isAuthRoute = request.nextUrl.pathname.startsWith("/auth");
-  const isHoloAgentRoute = request.nextUrl.pathname.startsWith(
-    "/api/holo-agent/",
-  );
+  // Machine endpoints with their own shared-secret check.
+  const isHoloAgentRoute =
+    request.nextUrl.pathname.startsWith("/api/holo-agent/") ||
+    request.nextUrl.pathname === "/api/bank/sms";
 
   if (
     !isAuthenticated &&
