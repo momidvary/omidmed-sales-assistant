@@ -78,7 +78,11 @@ function detectBank(text: string, sender: string): BankKey {
 }
 
 function findAmount(lines: string[]): { kind: "deposit" | "withdrawal"; amount: number } | null {
-  for (const line of lines) {
+  for (const [index, rawLine] of lines.entries()) {
+    // "برداشت" on its own line with the amount on the next one.
+    const label = /^(واریز|برداشت)[:]?$/.exec(rawLine.replace(/\s+/g, ""));
+    const next = lines[index + 1]?.replace(/\s+/g, "") ?? "";
+    const line = label && new RegExp(`^(?:${AMOUNT})(?:ریال)?$`).test(next) ? `${label[1]}:${next}` : rawLine;
     const compact = line.replace(/\s+/g, "");
     if (/^(?:م:|مانده|موجودی)/.test(compact)) continue;
 

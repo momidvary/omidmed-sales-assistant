@@ -68,6 +68,20 @@ test("reads the Mellat layout: account, balance without a colon, two-digit year"
   assert.equal(deposit.sms.amountRial, 12_000_000);
 });
 
+test("reads Mellat SMS that say برداشت or واریز before the amount", () => {
+  for (const [body, kind] of [
+    ["حساب 7798122414\nبرداشت5.000.000\nمانده284.647.032\n05/09/19-21:23", "withdrawal"],
+    ["حساب 7798122414\nواریز 12.000.000\nمانده284.647.032\n05/09/19-21:23", "deposit"],
+    ["برداشت\n5.000.000\nحساب 7798122414\nمانده284.647.032\n05/09/19-21:23", "withdrawal"],
+  ] as const) {
+    const result = parseBankSms(body);
+    assert.ok(result.ok, body);
+    assert.equal(result.sms.kind, kind);
+    assert.equal(result.sms.accountNo, "7798122414");
+    assert.equal(result.sms.balanceRial, 284_647_032);
+  }
+});
+
 test("a Mellat SMS without its amount line is kept for review, not guessed", () => {
   const sample = "حساب 7798122414\nمانده284.647.032\n05/09/19-21:23";
   assert.deepEqual(parseBankSms(sample), { ok: false, reason: "no_amount" });
