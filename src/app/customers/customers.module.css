@@ -524,3 +524,42 @@
   }
 }
 
+
+.provinces {
+  margin-bottom: 14px;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(132px, 1fr));
+  gap: 8px;
+}
+
+.provinceCard {
+  padding: 10px 12px;
+  display: grid;
+  gap: 3px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  color: var(--text);
+  background: #fff;
+  text-decoration: none;
+}
+
+.provinceCard strong {
+  font-size: 14px;
+}
+
+.provinceCard span {
+  color: #435e59;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.provinceCard small {
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.provinceCard:hover,
+.activeProvince {
+  border-color: var(--primary);
+  background: #eef5f4;
+}

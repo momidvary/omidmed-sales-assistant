@@ -1,9 +1,13 @@
-.workspace {
+.columns {
   display: grid;
-  grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.1fr);
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 16px;
   align-items: start;
+  margin-bottom: 16px;
 }
+
+.columns .panel { max-height: 78vh; overflow-y: auto; }
+.messages { display: grid; gap: 16px; }
 
 .panel {
   background: var(--surface);
@@ -26,7 +30,8 @@
 .panelHeader a, .actions a, .historyMeta a { color: var(--primary-dark); font-size: 12px; font-weight: 700; }
 .hint { color: var(--muted); font-size: 13px; line-height: 1.8; margin: 7px 0; }
 
-.filters { padding: 10px 0; border-top: 1px solid var(--line); font-size: 13px; }
+.filters { padding: 0 0 12px; font-size: 13px; }
+.filters a { color: var(--primary-dark); font-size: 12px; font-weight: 700; }
 .filters label { display: flex; align-items: center; gap: 7px; }
 .filters select, .filters button, .templateActions button {
   padding: 7px 10px;
@@ -77,5 +82,6 @@
 .templateNotice[role="alert"] { color: #9d4034; }
 
 @media (max-width: 860px) {
-  .workspace { grid-template-columns: minmax(0, 1fr); }
+  .columns { grid-template-columns: minmax(0, 1fr); }
+  .columns .panel { max-height: none; }
 }

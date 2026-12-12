@@ -2,7 +2,6 @@ import Link from "next/link";
 
 import AppShell from "@/components/app-shell";
 import SingleSmsComposer from "@/components/sms/single-sms-composer";
-import { normalizeSearchText } from "@/lib/search/normalize";
 import { normalizeIranMobile } from "@/lib/sms/melipayamak";
 import { readHistory } from "@/lib/supabase/read-history";
 import { createClient } from "@/lib/supabase/server";
@@ -14,16 +13,19 @@ import RefreshQueue from "./refresh-queue";
 import IntroTemplateEditor from "./template-editor";
 
 const path = "/sales/intro";
-const noCity = "شهر ثبت نشده";
+const noProvince = "استان نامشخص";
+const DAILY_LIMIT = 50;
 const historyPageSize = 12;
 const number = new Intl.NumberFormat("fa-IR");
 const date = new Intl.DateTimeFormat("fa-IR", { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Tehran" });
 
 type Prospect = {
-  id: string; name: string; phone: string | null; city: string | null; lead_source: string | null; lead_stage: string | null;
+  id: string; name: string; phone: string | null; city: string | null; province_resolved: string | null;
+  lead_source: string | null; lead_stage: string | null;
 };
 type SmsStatus = { request_success: boolean; delivery_status: string | null };
-type Introduction = SmsStatus & { recipient: string };
+type Introduction = SmsStatus & { recipient: string; created_at: string };
+type Group = { province: string; leads: Lead[] };
 type Lead = Prospect & { mobile: string | null; intro: Introduction | undefined; ready: boolean };
 
 const stages: Record<string, string> = {
@@ -45,6 +47,46 @@ function deliveryLabel(row: SmsStatus) {
   }
 }
 
+function groupByProvince(leads: Lead[]) {
+  const groups = new Map<string, Group>();
+  for (const lead of leads) {
+    const province = lead.province_resolved ?? noProvince;
+    const group = groups.get(province) ?? { province, leads: [] };
+    group.leads.push(lead);
+    groups.set(province, group);
+  }
+  return [...groups.values()];
+}
+
+function LeadColumn({ id, title, hint, empty, groups, selectedId, link }: {
+  id: string; title: string; hint: string; empty: string; groups: Group[];
+  selectedId: string | undefined; link: (clinic?: string) => string;
+}) {
+  return (
+    <section className={styles.panel} aria-labelledby={`${id}-heading`}>
+      <header className={styles.panelHeader}>
+        <h2 id={`${id}-heading`}>{title}</h2>
+      </header>
+      <p className={styles.hint}>{hint}</p>
+      {groups.length === 0 ? <p className={styles.hint}>{empty}</p> : groups.map(group => (
+        <div key={group.province} className={styles.cityGroup}>
+          <h3>{group.province} <span>{number.format(group.leads.length)} کلینیک</span></h3>
+          <ul className={styles.leadList}>
+            {group.leads.map(lead => (
+              <li key={lead.id}>
+                <Link href={link(lead.id)} prefetch={false} aria-current={selectedId === lead.id ? "true" : undefined}>
+                  <div><strong>{lead.name}</strong><small>{[lead.city, leadStatus(lead)].filter(Boolean).join(" · ")}</small></div>
+                  {lead.phone && <span dir="ltr">{lead.phone}</span>}
+                </Link>
+              </li>
+            ))}
+          </ul>
+        </div>
+      ))}
+    </section>
+  );
+}
+
 function leadStatus(lead: Lead) {
   if (lead.intro) return deliveryLabel(lead.intro);
   if (lead.lead_stage && stages[lead.lead_stage]) return stages[lead.lead_stage];
@@ -53,17 +95,17 @@ function leadStatus(lead: Lead) {
 }
 
 export default async function ProspectIntroductions({ searchParams }: {
-  searchParams: Promise<{ city?: string; view?: string; clinic?: string; history?: string }>;
+  searchParams: Promise<{ province?: string; clinic?: string; history?: string }>;
 }) {
   const params = await searchParams;
   const supabase = await createClient();
   const [customers, introductions, template, queue] = await Promise.all([
     readHistory<Prospect>((from, to) => supabase.from("customers")
-      .select("id,name,phone,city,lead_source,lead_stage")
+      .select("id,name,phone,city,province_resolved,lead_source,lead_stage")
       .eq("status", "prospect").is("archived_at", null)
       .order("created_at").order("id").range(from, to)),
     readHistory<Introduction>((from, to) => supabase.from("sms_messages")
-      .select("recipient,request_success,delivery_status").eq("source", "prospect_intro")
+      .select("recipient,request_success,delivery_status,created_at").eq("source", "prospect_intro")
       .or("request_success.eq.true,delivery_status.eq.unknown").order("id").range(from, to)),
     supabase.from("prospect_intro_templates").select("message_text").maybeSingle(),
     supabase.rpc("daily_prospect_intro_queue"),
@@ -73,32 +115,29 @@ export default async function ProspectIntroductions({ searchParams }: {
     ? INTRO_OFFERS
     : [...INTRO_OFFERS, { label: "متن پیش‌فرض تیم", text: defaultText }];
   const failed = customers.error || introductions.error || queue.error;
-  const today = new Map((queue.data as { id: string; phone: string }[] | null ?? [])
-    .map(row => [row.id, row.phone]));
+  const queueOrder = new Map((queue.data as { id: string; phone: string }[] | null ?? [])
+    .map((row, index) => [row.id, { phone: row.phone, index }]));
   const byMobile = new Map(introductions.rows.map(row => [row.recipient, row]));
-  const grouped = new Map<string, { city: string; leads: Lead[] }>();
-  for (const customer of customers.rows) {
-    const city = customer.city?.trim() || noCity;
-    const key = normalizeSearchText(city);
-    const group = grouped.get(key) ?? { city, leads: [] };
+  const leads: Lead[] = customers.rows.map(customer => {
     const mobile = normalizeIranMobile(customer.phone);
     const intro = mobile ? byMobile.get(mobile) : undefined;
-    const ready = Boolean(mobile && today.get(customer.id) === mobile && !intro);
-    group.leads.push({ ...customer, mobile, intro, ready });
-    grouped.set(key, group);
-  }
-  const groups = [...grouped].sort((a, b) => a[1].city.localeCompare(b[1].city, "fa"));
-  const city = typeof params.city === "string" && grouped.has(params.city) ? params.city : "";
-  const showAll = params.view === "all";
-  const inCity = groups.filter(([key]) => !city || key === city);
-  const visible = inCity.map(([key, group]) => ({
-    key,
-    city: group.city,
-    leads: showAll ? group.leads.toSorted((a, b) => Number(b.ready) - Number(a.ready))
-      : group.leads.filter(lead => lead.ready),
-  })).filter(group => group.leads.length);
+    const ready = Boolean(mobile && queueOrder.get(customer.id)?.phone === mobile && !intro);
+    return { ...customer, mobile, intro, ready };
+  });
+  const provinceNames = [...new Set(leads.map(lead => lead.province_resolved ?? noProvince))]
+    .sort((a, b) => Number(a === noProvince) - Number(b === noProvince) || a.localeCompare(b, "fa"));
+  const province = typeof params.province === "string" && provinceNames.includes(params.province) ? params.province : "";
+  const inProvince = leads.filter(lead => !province || (lead.province_resolved ?? noProvince) === province);
+  const todayLeads = groupByProvince(inProvince.filter(lead => lead.ready)
+    .toSorted((a, b) => queueOrder.get(a.id)!.index - queueOrder.get(b.id)!.index));
+  const contacted = (lead: Lead) => Boolean(lead.intro) || Boolean(lead.lead_stage && lead.lead_stage !== "new");
+  const followupLeads = groupByProvince(inProvince.filter(contacted)
+    .toSorted((a, b) => (b.intro?.created_at ?? "").localeCompare(a.intro?.created_at ?? "")));
+  const todayCount = todayLeads.reduce((sum, group) => sum + group.leads.length, 0);
+  const followupCount = followupLeads.reduce((sum, group) => sum + group.leads.length, 0);
+  const waiting = inProvince.filter(lead => !lead.ready && !contacted(lead) && lead.mobile).length;
   // Keep the selected clinic in the message pane after it leaves the ready list.
-  const selected = failed ? undefined : inCity.flatMap(([, group]) => group.leads).find(lead => lead.id === params.clinic);
+  const selected = failed ? undefined : inProvince.find(lead => lead.id === params.clinic);
   const source = selected?.lead_source && /^https?:\/\//i.test(selected.lead_source) ? selected.lead_source : null;
 
   const requestedPage = Number(params.history ?? "1");
@@ -121,8 +160,7 @@ export default async function ProspectIntroductions({ searchParams }: {
 
   function messageLink(clinic?: string, historyPage = 1) {
     const query = new URLSearchParams();
-    if (city) query.set("city", city);
-    if (showAll) query.set("view", "all");
+    if (province) query.set("province", province);
     if (clinic) query.set("clinic", clinic);
     if (historyPage > 1) query.set("history", String(historyPage));
     return `${path}${query.size ? `?${query}` : ""}#intro-messages`;
@@ -131,51 +169,33 @@ export default async function ProspectIntroductions({ searchParams }: {
   return (
     <AppShell active="sales" title="پیامک معرفی به کلینیک‌ها" subtitle="انتخاب کلینیک، آماده‌سازی پیام معرفی و بررسی وضعیت تحویل">
       <RefreshQueue />
-      <div className={styles.workspace}>
-        <section className={styles.panel} aria-labelledby="intro-prospects-heading">
-          <header className={styles.panelHeader}>
-            <h2 id="intro-prospects-heading">مشتریان بالقوه</h2>
-            <Link href="/sales">قیف فروش</Link>
-          </header>
-          <form className={styles.filters} method="get" action={path}>
-            <label>شهر
-              <select name="city" defaultValue={city}>
-                <option value="">همهٔ شهرها</option>
-                {groups.map(([key, group]) => <option key={key} value={key}>{group.city}</option>)}
-              </select>
-            </label>
-            <label>فهرست
-              <select name="view" defaultValue={showAll ? "all" : "today"}>
-                <option value="today">پیشنهادهای امروز</option>
-                <option value="all">همهٔ پرونده‌ها و سوابق</option>
-              </select>
-            </label>
-            <button type="submit">نمایش</button>
-          </form>
-          {!failed && !showAll && <p className={styles.hint}>
-            {number.format(visible.reduce((sum, group) => sum + group.leads.length, 0))} کلینیک آماده در این نما · سهمیهٔ روزانهٔ تیم ۲۰ کلینیک است.
-          </p>}
-          {failed ? (
-            <p role="alert" className={sales.error}>فهرست کلینیک‌ها یا وضعیت ارسال خوانده نشد.</p>
-          ) : visible.length === 0 ? (
-            <p className={styles.hint}>کلینیکی با این فیلتر پیدا نشد.</p>
-          ) : visible.map(group => (
-            <div key={group.key} className={styles.cityGroup}>
-              <h3>{group.city} <span>{number.format(group.leads.length)} پرونده</span></h3>
-              <ul className={styles.leadList}>
-                {group.leads.map(lead => (
-                  <li key={lead.id}>
-                    <Link href={messageLink(lead.id)} prefetch={false} aria-current={selected?.id === lead.id ? "true" : undefined}>
-                      <div><strong>{lead.name}</strong><small>{leadStatus(lead)}</small></div>
-                      {lead.phone && <span dir="ltr">{lead.phone}</span>}
-                    </Link>
-                  </li>
-                ))}
-              </ul>
-            </div>
-          ))}
-        </section>
+      <form className={styles.filters} method="get" action={path}>
+        <label>استان
+          <select name="province" defaultValue={province}>
+            <option value="">همهٔ استان‌ها</option>
+            {provinceNames.map(name => <option key={name} value={name}>{name}</option>)}
+          </select>
+        </label>
+        <button type="submit">نمایش</button>
+        <Link href="/sales/intro/import">افزودن یکجای مشتری بالقوه</Link>
+        <Link href="/sales">قیف فروش</Link>
+      </form>
+      {failed ? (
+        <p role="alert" className={sales.error}>فهرست کلینیک‌ها یا وضعیت ارسال خوانده نشد.</p>
+      ) : (
+        <div className={styles.columns}>
+          <LeadColumn id="intro-today" title={`${number.format(DAILY_LIMIT)} پیشنهاد امروز`}
+            hint={`${number.format(todayCount)} کلینیک آماده برای پیامک معرفی${waiting ? ` · ${number.format(waiting)} کلینیک دیگر برای روزهای بعد در صف است` : ""}. استان‌هایی که مشتری بیشتری در آن‌ها داریم اول آمده‌اند.`}
+            empty={leads.length ? "امروز پیشنهاد دیگری نمانده است. مشتری بالقوهٔ تازه اضافه کنید." : "هنوز مشتری بالقوه‌ای ثبت نشده است."}
+            groups={todayLeads} selectedId={selected?.id} link={messageLink} />
+          <LeadColumn id="intro-followup" title="پیام‌گرفته‌ها و پیگیری"
+            hint={`${number.format(followupCount)} کلینیک پیامک معرفی گرفته‌اند یا در حال پیگیری‌اند. با کلیک، سابقه و ثبت نتیجه را ببینید.`}
+            empty="هنوز به کلینیکی پیامک معرفی نرفته است."
+            groups={followupLeads} selectedId={selected?.id} link={messageLink} />
+        </div>
+      )}
 
+      <div className={styles.messages}>
         <section className={styles.panel} id="intro-messages" aria-labelledby="intro-messages-heading">
           <header className={styles.panelHeader}>
             <h2 id="intro-messages-heading">پیامک و تاریخچه</h2>
