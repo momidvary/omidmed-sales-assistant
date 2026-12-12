@@ -31,6 +31,7 @@ const tabs = [
   { key: "withdrawals", label: "برداشت‌ها", href: "/accounting/withdrawals" },
   { key: "invoices", label: "فاکتورهای تسویه‌نشده", href: "/accounting/invoices" },
   { key: "rules", label: "قوانین", href: "/accounting/rules" },
+  { key: "sms", label: "پیامک بانک", href: "/accounting/sms" },
 ];
 
 export function AccountingTabs({ active, counts }: { active: string; counts?: Record<string, number> }) {
@@ -54,6 +55,8 @@ const savedMessages: Record<string, string> = {
   settled: "فاکتور تسویه‌شده علامت خورد.",
   "invoice-reopened": "فاکتور دوباره باز شد.",
   "rule-deleted": "قانون حذف شد.",
+  account: "نام حساب ذخیره شد.",
+  "sms-ignored": "پیامک کنار گذاشته شد.",
 };
 
 const errorMessages: Record<string, string> = {

@@ -55,7 +55,7 @@ export default async function AccountingPage({
 
   if (latestError) {
     return (
-      <AppShell active="accounting" title="حسابداری بانکی" subtitle="بر اساس صورت‌حساب بانک رسالت">
+      <AppShell active="accounting" title="حسابداری بانکی" subtitle="بر اساس پیامک و صورت‌حساب بانک‌ها">
         <MissingMigration />
       </AppShell>
     );
@@ -107,7 +107,7 @@ export default async function AccountingPage({
       .sort((a, b) => b[1] - a[1]);
 
   return (
-    <AppShell active="accounting" title="حسابداری بانکی" subtitle="بر اساس صورت‌حساب بانک رسالت">
+    <AppShell active="accounting" title="حسابداری بانکی" subtitle="بر اساس پیامک و صورت‌حساب بانک‌ها">
       <AccountingTabs
         active="overview"
         counts={{ deposits: counts.deposits, withdrawals: counts.withdrawals, invoices: unsettledCount }}
