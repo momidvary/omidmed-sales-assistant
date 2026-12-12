@@ -80,7 +80,7 @@ function detectBank(text: string, sender: string): BankKey {
 function findAmount(lines: string[]): { kind: "deposit" | "withdrawal"; amount: number } | null {
   for (const line of lines) {
     const compact = line.replace(/\s+/g, "");
-    if (/^(?:م|مانده|موجودی)[:]/.test(compact)) continue;
+    if (/^(?:م:|مانده|موجودی)/.test(compact)) continue;
 
     // "+168.000.000" / "168.000.000+" / "-2,500,000" / "2,500,000-"
     let match = new RegExp(`^([+-])(${AMOUNT})(?:ریال)?$`).exec(compact);
@@ -92,6 +92,14 @@ function findAmount(lines: string[]): { kind: "deposit" | "withdrawal"; amount: 
     if (match) {
       const amount = toNumber(match[1]);
       if (amount) return { kind: match[2] === "+" ? "deposit" : "withdrawal", amount };
+    }
+
+    // "انتقال:5,000,000-" / "خرید:-120,000": a label, then a signed amount.
+    match = new RegExp(`^[^\\d+-]{1,20}:(?:([+-])(${AMOUNT})|(${AMOUNT})([+-]))(?:ریال)?$`).exec(compact);
+    if (match) {
+      const sign = match[1] ?? match[4];
+      const amount = toNumber(match[2] ?? match[3]);
+      if (amount) return { kind: sign === "+" ? "deposit" : "withdrawal", amount };
     }
 
     // "واریز: 1,000,000" / "برداشت:1,000,000" / "انتقال از ... مبلغ 1,000,000"
@@ -106,8 +114,11 @@ function findAmount(lines: string[]): { kind: "deposit" | "withdrawal"; amount: 
   return null;
 }
 
+const BALANCE_LABEL = /(?:^|\n|\s)(?:م\s*:|مانده\s*:?\s*-?\d|موجودی\s*:?\s*-?\d)/;
+
 function findBalance(text: string) {
-  const match = new RegExp(`(?:^|\\n|\\s)(?:م|مانده|موجودی)\\s*:\\s*(-?)\\s*(${AMOUNT})`).exec(text);
+  // "م:4.031.891.230" (Melal), "مانده284.647.032" (Mellat), "مانده: ...".
+  const match = new RegExp(`(?:^|\\n|\\s)(?:م\\s*:|مانده\\s*:?|موجودی\\s*:?)\\s*(-?)\\s*(${AMOUNT})`).exec(text);
   if (!match) return null;
   const value = toNumber(match[2]);
   return value === null ? null : match[1] ? -value : value;
@@ -165,7 +176,7 @@ export function parseBankSms(body: string, sender = ""): SmsParseResult {
   const bank = detectBank(text, sender);
 
   const amount = findAmount(lines);
-  const hasBalance = /(?:^|\n|\s)(?:م|مانده|موجودی)\s*:/.test(text);
+  const hasBalance = BALANCE_LABEL.test(text);
   if (!amount) return { ok: false, reason: bank === "unknown" && !hasBalance ? "not_bank" : "no_amount" };
   // A signed amount alone is not enough to call it a bank SMS.
   if (bank === "unknown" && !hasBalance) return { ok: false, reason: "not_bank" };
@@ -201,7 +212,7 @@ export function looksLikeBankSms(body: string, sender = "") {
   const text = normalizeSmsText(body);
   // One-time passwords are never stored.
   if (isSecretCode(text)) return false;
-  return detectBank(text, sender) !== "unknown" || /(?:^|\n|\s)(?:م|مانده|موجودی)\s*:/.test(text);
+  return detectBank(text, sender) !== "unknown" || BALANCE_LABEL.test(text);
 }
 
 /** Same SMS forwarded twice gives the same fingerprint. */
@@ -221,7 +232,8 @@ export function smsFingerprint(sms: ParsedBankSms) {
 /** The description shown on the deposits and withdrawals pages. */
 export function smsDescription(sms: ParsedBankSms, accountLabel?: string | null) {
   const account = accountLabel || (sms.accountNo ? `حساب …${sms.accountNo.slice(-4)}` : null);
-  return ["پیامک بانک " + BANK_LABELS[sms.bank], sms.channel, account].filter(Boolean).join(" · ");
+  const bank = sms.bank === "unknown" ? "پیامک بانک" : `پیامک بانک ${BANK_LABELS[sms.bank]}`;
+  return [bank, sms.channel, account].filter(Boolean).join(" · ");
 }
 
 /** Forwarders put the SMS text into a JSON template; raw newlines inside a string are repaired. */
