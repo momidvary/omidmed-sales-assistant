@@ -40,7 +40,9 @@ export async function updateSession(request: NextRequest) {
   // Machine endpoints with their own shared-secret check.
   const isHoloAgentRoute =
     request.nextUrl.pathname.startsWith("/api/holo-agent/") ||
-    request.nextUrl.pathname === "/api/bank/sms";
+    request.nextUrl.pathname === "/api/bank/sms" ||
+    // Vercel Cron calls this with CRON_SECRET; people still need a session there.
+    request.nextUrl.pathname === "/api/prospects/collect";
 
   if (
     !isAuthenticated &&
