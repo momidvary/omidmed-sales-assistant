@@ -24,7 +24,7 @@ create table public.iran_place_names (
 );
 alter table public.iran_place_names enable row level security;
 revoke all on public.iran_place_names from public, anon, authenticated;
-grant select on public.iran_place_names to authenticated;
+grant select on public.iran_place_names to authenticated, service_role;
 create policy "Everyone reads place names" on public.iran_place_names for select to authenticated using (true);
 
 insert into public.iran_place_names (place_key, province, address_ok)
