@@ -79,18 +79,23 @@ type CustomerRow = {
   days_since_last_purchase: number | null;
 };
 
+const UNKNOWN_PROVINCE = "نامشخص";
+
 function customersHref({
   page = 1,
   search = "",
   tab = "all",
+  province = "",
 }: {
   page?: number;
   search?: string;
   tab?: string;
+  province?: string;
 }) {
   const query = new URLSearchParams();
   if (search) query.set("q", search);
   if (tab !== "all") query.set("tab", tab);
+  if (province) query.set("province", province);
   if (page > 1) query.set("page", String(page));
   const value = query.toString();
   return value ? `/customers?${value}` : "/customers";
@@ -114,6 +119,7 @@ export default async function CustomersPage({
   searchParams: Promise<{
     q?: string;
     tab?: string;
+    province?: string;
     page?: string;
     created?: string;
     archived?: string;
@@ -126,7 +132,7 @@ export default async function CustomersPage({
   const currentPage = parsePage(params.page);
   const supabase = await createClient();
 
-  const [customerResult, followupResult] = await Promise.all([
+  const [customerResult, followupResult, provinceResult] = await Promise.all([
     fetchAll<CustomerRow>((from, to) => {
       let query = supabase
         .from("customer_crm_summary")
@@ -156,13 +162,26 @@ export default async function CustomersPage({
           error: unknown;
         }>,
     ),
+    fetchAll<{ id: string; province_resolved: string | null; province_from_address: boolean }>((from, to) =>
+      supabase
+        .from("customers")
+        .select("id,province_resolved,province_from_address")
+        .order("id")
+        .range(from, to) as unknown as PromiseLike<{
+          data: Array<{ id: string; province_resolved: string | null; province_from_address: boolean }> | null;
+          error: unknown;
+        }>,
+    ),
   ]);
 
-  const error = customerResult.error || followupResult.error;
+  const error = customerResult.error || followupResult.error || provinceResult.error;
+  const provinceById = new Map(provinceResult.rows.map((row) => [row.id, row]));
   const lastContact = latestContactByCustomer(followupResult.rows);
   const classified = customerResult.rows
     .map((customer) => ({
       customer,
+      province: provinceById.get(customer.id)?.province_resolved ?? null,
+      provinceFromAddress: provinceById.get(customer.id)?.province_from_address ?? false,
       need: classifyFollowupNeed(customer, lastContact.get(customer.id) ?? null) as FollowupNeed,
     }))
     .sort(
@@ -170,13 +189,30 @@ export default async function CustomersPage({
         Number(b.customer.total_sales ?? 0) - Number(a.customer.total_sales ?? 0),
     );
   const needsCount = classified.filter((item) => item.need.needsFollowup).length;
-  const filtered = classified.filter((item) =>
+  const inTab = classified.filter((item) =>
     tab === "needs"
       ? item.need.needsFollowup
       : tab === "ok"
         ? !item.need.needsFollowup
         : true,
   );
+  const provinceGroups = new Map<string, { count: number; sales: number }>();
+  for (const item of inTab) {
+    const key = item.province ?? UNKNOWN_PROVINCE;
+    const group = provinceGroups.get(key) ?? { count: 0, sales: 0 };
+    group.count += 1;
+    group.sales += Number(item.customer.total_sales ?? 0);
+    provinceGroups.set(key, group);
+  }
+  const provinces = [...provinceGroups]
+    .sort(([a, x], [b, y]) =>
+      Number(a === UNKNOWN_PROVINCE) - Number(b === UNKNOWN_PROVINCE) ||
+      y.count - x.count || a.localeCompare(b, "fa"));
+  const requestedProvince = (params.province ?? "").trim();
+  const province = provinceGroups.has(requestedProvince) ? requestedProvince : "";
+  const filtered = province
+    ? inTab.filter((item) => (item.province ?? UNKNOWN_PROVINCE) === province)
+    : inTab;
 
   const totalCount = filtered.length;
   const totalPages = Math.max(1, Math.ceil(totalCount / PAGE_SIZE));
@@ -185,9 +221,9 @@ export default async function CustomersPage({
   const shownFrom = customers.length > 0 ? from + 1 : 0;
   const shownTo = customers.length > 0 ? from + customers.length : 0;
   const pages = paginationPages(currentPage, totalPages);
-  const hasActiveFilter = Boolean(search || tab !== "all");
+  const hasActiveFilter = Boolean(search || tab !== "all" || province);
 
-  const pageHref = (page: number) => customersHref({ page, search, tab });
+  const pageHref = (page: number) => customersHref({ page, search, tab, province });
 
   return (
     <AppShell
@@ -218,6 +254,7 @@ export default async function CustomersPage({
           />
 
           <input type="hidden" name="tab" value={tab} />
+          {province ? <input type="hidden" name="province" value={province} /> : null}
 
           <button type="submit">جست‌وجو</button>
 
@@ -251,12 +288,37 @@ export default async function CustomersPage({
           <Link
             key={value}
             className={`${styles.statusTab} ${tab === value ? styles.activeTab : ""}`}
-            href={customersHref({ search, tab: value })}
+            href={customersHref({ search, tab: value, province })}
           >
             {label}
           </Link>
         ))}
       </nav>
+
+      {!error && provinces.length > 0 ? (
+        <nav className={styles.provinces} aria-label="استان‌ها">
+          <Link
+            className={`${styles.provinceCard} ${province ? "" : styles.activeProvince}`}
+            href={customersHref({ search, tab })}
+            aria-current={province ? undefined : "true"}
+          >
+            <strong>همهٔ استان‌ها</strong>
+            <span>{number.format(inTab.length)} مشتری</span>
+          </Link>
+          {provinces.map(([name, group]) => (
+            <Link
+              key={name}
+              className={`${styles.provinceCard} ${province === name ? styles.activeProvince : ""}`}
+              href={customersHref({ search, tab, province: name })}
+              aria-current={province === name ? "true" : undefined}
+            >
+              <strong>{name}</strong>
+              <span>{number.format(group.count)} مشتری</span>
+              <small>{formatMoney(group.sales)} تومان</small>
+            </Link>
+          ))}
+        </nav>
+      ) : null}
 
       <section className={styles.summary}>
         <div>
@@ -308,6 +370,7 @@ export default async function CustomersPage({
               <thead>
                 <tr>
                   <th>مشتری</th>
+                  <th>استان</th>
                   <th>موبایل</th>
                   <th>وضعیت</th>
                   <th>آخرین خرید</th>
@@ -319,7 +382,7 @@ export default async function CustomersPage({
               </thead>
 
               <tbody>
-                {customers.map(({ customer, need }) => (
+                {customers.map(({ customer, need, province: customerProvince, provinceFromAddress }) => (
                   <tr key={customer.id}>
                     <td>
                       <Link
@@ -335,6 +398,11 @@ export default async function CustomersPage({
                           customer.lead_source ||
                           "اطلاعات تکمیلی ثبت نشده"}
                       </small>
+                    </td>
+
+                    <td>
+                      <span>{customerProvince ?? "—"}</span>
+                      {provinceFromAddress ? <small>از روی آدرس</small> : null}
                     </td>
 
                     <td dir="ltr">{customer.phone || "—"}</td>
