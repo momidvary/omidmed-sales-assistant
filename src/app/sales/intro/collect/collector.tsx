@@ -9,6 +9,7 @@ type Progress = { searched: number; total: number };
 
 const fa = (value: number) => value.toLocaleString("fa-IR");
 const PARALLEL = 3;
+const wait = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
 
 export default function Collector() {
   const [progress, setProgress] = useState<Progress | null>(null);
@@ -27,13 +28,28 @@ export default function Collector() {
     while (!stop.current && failures < 3) {
       const response = await fetch("/api/prospects/collect", { method: "POST" }).catch(() => null);
       const data = response ? await response.json().catch(() => ({})) : {};
+      if (response?.status === 429) {
+        // OpenAI is busy: wait a minute, then carry on.
+        setNotice(data.error ?? "سرویس شلوغ است؛ یک دقیقه بعد ادامه می‌دهد.");
+        await wait(60_000);
+        continue;
+      }
       if (!response?.ok) {
         failures += 1;
         setNotice(data.error ?? "ارتباط قطع شد؛ دوباره تلاش می‌شود.");
         if (response && response.status < 500) { stop.current = true; break; }
+        await wait(15_000 * failures);
         continue;
       }
-      failures = 0;
+      const results: Result[] = data.results ?? [];
+      if (results.length && results.every(row => row.error)) {
+        failures += 1;
+        setNotice(results[0].error ?? "جست‌وجو انجام نشد.");
+        await wait(15_000 * failures);
+      } else {
+        failures = 0;
+        setNotice("");
+      }
       setLog(current => [...(data.results ?? []), ...current].slice(0, 200));
       if (data.progress) {
         setProgress(data.progress);
