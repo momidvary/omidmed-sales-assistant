@@ -1,12 +1,12 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 import { providerErrorMessage, redactForLog, resolveAiConfig } from "@/lib/ai/config";
-import { normalizeIranMobile } from "@/lib/sms/melipayamak";
 
 import {
   pageShowsMobile, parseFound, pickTargets, resultSchema, searchInput, searchInstructions, targetKey,
   isSafeSourceUrl, type FoundProspect, type SearchTarget,
 } from "./collect";
+import { currentCustomerMatcher, mobilesIn } from "./match";
 
 export type SearchSummary = { target: SearchTarget; found: number; verified: number; added: number; error?: string };
 
@@ -109,8 +109,9 @@ export async function collectProspects(admin: SupabaseClient, ownerId: string, o
     readAll<{ province_resolved: string | null }>((from, to) => admin.from("customers")
       .select("province_resolved").eq("owner_id", ownerId).eq("status", "active").is("archived_at", null)
       .order("id").range(from, to)),
-    readAll<{ phone: string | null; normalized_phone: string | null }>((from, to) => admin.from("customers")
-      .select("phone,normalized_phone").eq("owner_id", ownerId).order("id").range(from, to)),
+    readAll<{ name: string | null; status: string; phone: string | null; normalized_phone: string | null; province_resolved: string | null }>(
+      (from, to) => admin.from("customers").select("name,status,phone,normalized_phone,province_resolved")
+        .eq("owner_id", ownerId).order("id").range(from, to)),
   ]);
   const lastSearched = new Map<string, string>();
   for (const row of log) if (!lastSearched.has(targetKey(row))) lastSearched.set(targetKey(row), row.searched_at);
@@ -118,8 +119,10 @@ export async function collectProspects(admin: SupabaseClient, ownerId: string, o
   for (const row of buyers) {
     if (row.province_resolved) customersByProvince.set(row.province_resolved, (customersByProvince.get(row.province_resolved) ?? 0) + 1);
   }
-  const knownMobiles = new Set(known.flatMap(row => [normalizeIranMobile(row.phone), normalizeIranMobile(row.normalized_phone)])
-    .filter((mobile): mobile is string => Boolean(mobile)));
+  // Any number already on file (customer or prospect) is skipped, and so is a
+  // clinic whose name matches a current customer in the same province.
+  const knownMobiles = new Set(known.flatMap(row => [...mobilesIn(row.phone), ...mobilesIn(row.normalized_phone)]));
+  const isCustomer = currentCustomerMatcher(known.filter(row => row.status !== "prospect"));
 
   const summaries: SearchSummary[] = [];
   for (const target of pickTargets(lastSearched, customersByProvince, options.searches)) {
@@ -132,7 +135,8 @@ export async function collectProspects(admin: SupabaseClient, ownerId: string, o
     }).select("id").single();
     try {
       const found = (await searchWeb(target, AbortSignal.timeout(Math.min(remaining - 20_000, 150_000))))
-        .filter(prospect => !knownMobiles.has(prospect.mobile));
+        .filter(prospect => !knownMobiles.has(prospect.mobile) &&
+          !isCustomer({ name: prospect.name, mobiles: [prospect.mobile], province: target.province }));
       summary.found = found.length;
       const checks = await mapLimit(found, 8, verify);
       const verified = found.filter((_, index) => checks[index]);

@@ -3,7 +3,7 @@
 import { revalidatePath } from "next/cache";
 
 import { MAX_IMPORT_ROWS, parseProspectPaste } from "@/lib/sales/prospect-import";
-import { normalizeIranMobile } from "@/lib/sms/melipayamak";
+import { mobilesIn } from "@/lib/prospects/match";
 import { readHistory } from "@/lib/supabase/read-history";
 import { createClient } from "@/lib/supabase/server";
 import { getTeamContext } from "@/lib/team";
@@ -33,8 +33,7 @@ export async function importProspects(_previous: ImportResult, formData: FormDat
   const known = await readHistory<{ phone: string | null; normalized_phone: string | null }>((from, to) =>
     supabase.from("customers").select("phone,normalized_phone").order("id").range(from, to));
   if (known.error) return { status: "error", text: "فهرست مشتریان فعلی خوانده نشد. دوباره تلاش کنید." };
-  const existingMobiles = new Set(known.rows.flatMap(row =>
-    [normalizeIranMobile(row.phone), normalizeIranMobile(row.normalized_phone)].filter(Boolean)));
+  const existingMobiles = new Set(known.rows.flatMap(row => [...mobilesIn(row.phone), ...mobilesIn(row.normalized_phone)]));
 
   const fresh = parsed.rows.filter(row => !existingMobiles.has(row.mobile));
   const stamp = Date.now();

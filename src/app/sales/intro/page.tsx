@@ -4,6 +4,7 @@ import AppShell from "@/components/app-shell";
 import SingleSmsComposer from "@/components/sms/single-sms-composer";
 import { normalizeIranMobile } from "@/lib/sms/melipayamak";
 import { tehranDateKey } from "@/lib/finance/metrics";
+import { currentCustomerMatcher, mobilesIn } from "@/lib/prospects/match";
 import { readHistory } from "@/lib/supabase/read-history";
 import { createClient } from "@/lib/supabase/server";
 
@@ -110,9 +111,9 @@ export default async function ProspectIntroductions({ searchParams }: {
       .select("recipient,request_success,delivery_status,created_at").eq("source", "prospect_intro")
       .or("request_success.eq.true,delivery_status.eq.unknown").order("id").range(from, to)),
     supabase.from("prospect_intro_templates").select("message_text").maybeSingle(),
-    readHistory<{ province_resolved: string | null }>((from, to) => supabase.from("customers")
-      .select("province_resolved").eq("status", "active").is("archived_at", null)
-      .not("province_resolved", "is", null).order("id").range(from, to)),
+    readHistory<{ name: string | null; status: string; phone: string | null; normalized_phone: string | null; province_resolved: string | null }>(
+      (from, to) => supabase.from("customers").select("name,status,phone,normalized_phone,province_resolved")
+        .neq("status", "prospect").order("id").range(from, to)),
   ]);
   const defaultText = template.data?.message_text ?? PAD_INTRO_SMS;
   const presets = INTRO_OFFERS.some(offer => offer.text === defaultText)
@@ -121,12 +122,17 @@ export default async function ProspectIntroductions({ searchParams }: {
   const failed = customers.error || introductions.error || buyers.error;
   const buyersByProvince = new Map<string, number>();
   for (const row of buyers.rows) {
-    if (row.province_resolved) buyersByProvince.set(row.province_resolved, (buyersByProvince.get(row.province_resolved) ?? 0) + 1);
+    if (row.province_resolved && row.status === "active") buyersByProvince.set(row.province_resolved, (buyersByProvince.get(row.province_resolved) ?? 0) + 1);
   }
   const byMobile = new Map(introductions.rows.map(row => [row.recipient, row]));
   const contacted = (lead: Pick<Lead, "intro" | "lead_stage">) =>
     Boolean(lead.intro) || Boolean(lead.lead_stage && lead.lead_stage !== "new");
-  const leads: Lead[] = customers.rows.map(customer => {
+  // A clinic that is already our customer (same mobile, or same name in the same
+  // province) never shows up as a potential customer.
+  const isCustomer = currentCustomerMatcher(buyers.rows);
+  const leads: Lead[] = customers.rows.filter(customer => !isCustomer({
+    name: customer.name, mobiles: mobilesIn(customer.phone), province: customer.province_resolved,
+  })).map(customer => {
     const mobile = normalizeIranMobile(customer.phone);
     const intro = mobile ? byMobile.get(mobile) : undefined;
     return { ...customer, mobile, intro, ready: Boolean(mobile) && !contacted({ intro, lead_stage: customer.lead_stage }) };
