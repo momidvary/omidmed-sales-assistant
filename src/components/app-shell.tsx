@@ -61,7 +61,7 @@ const menuGroups: Array<{ title: string; items: MenuItem[] }> = [
   {
     title: "فروش و بازاریابی",
     items: [
-      { label: "مشتریان بالقوه", icon: "followup", href: "/sales", key: "sales" },
+      { label: "مشتریان بالقوه", icon: "followup", href: "/sales/intro", key: "sales" },
       { label: "ساخت پوستر", icon: "calendar", href: "/content-studio", key: "content-studio" },
       { label: "تاریخچه پیامک‌ها", icon: "sms", href: "/sms", key: "sms" },
       { label: "گزارش‌ها", icon: "report", href: "/reports", key: "reports" },
