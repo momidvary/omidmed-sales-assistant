@@ -8,6 +8,15 @@ import {
 } from "./collect";
 import { currentCustomerMatcher, mobilesIn } from "./match";
 
+/** OpenAI refused for money or speed: stop the whole run instead of failing every city. */
+export class SearchProviderLimit extends Error {
+  constructor(readonly kind: "no_credit" | "rate_limit") {
+    super(kind === "no_credit"
+      ? "اعتبار حساب OpenAI تمام شده است. بعد از شارژ حساب، جمع‌آوری را ادامه دهید."
+      : "OpenAI موقتاً درخواست زیادی گرفته است. یک دقیقه بعد ادامه می‌دهد.");
+  }
+}
+
 export type SearchSummary = { target: SearchTarget; found: number; verified: number; added: number; error?: string };
 
 type OpenAiResponse = {
@@ -55,6 +64,10 @@ async function searchWeb(target: SearchTarget, signal: AbortSignal) {
     cache: "no-store",
   });
   const data = (await response.json().catch(() => ({}))) as OpenAiResponse;
+  if (response.status === 429) {
+    const code = JSON.stringify(data);
+    throw new SearchProviderLimit(/insufficient_quota|credit_balance|billing/.test(code) ? "no_credit" : "rate_limit");
+  }
   if (!response.ok) {
     console.error("Prospect search failed", { status: response.status, body: redactForLog(JSON.stringify(data)) });
     throw new Error(providerErrorMessage(response.status));
@@ -168,6 +181,11 @@ export async function collectProspects(admin: SupabaseClient, ownerId: string, o
         for (const prospect of confirmed) knownMobiles.add(prospect.mobile);
       }
     } catch (error) {
+      if (error instanceof SearchProviderLimit) {
+        // Not a real search: free the place so it is retried first next time.
+        if (reserved) await admin.from("prospect_search_log").delete().eq("id", reserved.id);
+        throw error;
+      }
       summary.error = error instanceof Error && /[؀-ۿ]/.test(error.message) ? error.message : "جست‌وجو انجام نشد.";
     }
     if (reserved) {

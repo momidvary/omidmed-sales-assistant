@@ -4,7 +4,7 @@ import { NextRequest, NextResponse } from "next/server";
 
 import { AiConfigError } from "@/lib/ai/config";
 import { allTargets, targetKey } from "@/lib/prospects/collect";
-import { collectProspects } from "@/lib/prospects/run";
+import { collectProspects, SearchProviderLimit } from "@/lib/prospects/run";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { getTeamContext } from "@/lib/team";
 
@@ -41,6 +41,9 @@ async function run(ownerId: string, searches: number) {
     const results = await collectProspects(admin, ownerId, { searches, budgetMs: BUDGET_MS });
     return NextResponse.json({ results, progress: await progress(admin, ownerId) });
   } catch (error) {
+    if (error instanceof SearchProviderLimit) {
+      return NextResponse.json({ error: error.message, limit: error.kind }, { status: error.kind === "no_credit" ? 402 : 429 });
+    }
     if (error instanceof AiConfigError) return NextResponse.json({ error: error.userMessage }, { status: 503 });
     console.error("Prospect collection failed");
     return NextResponse.json({ error: "جست‌وجو انجام نشد. کمی بعد دوباره تلاش کنید." }, { status: 500 });
