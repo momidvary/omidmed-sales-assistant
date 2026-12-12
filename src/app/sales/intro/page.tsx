@@ -3,17 +3,20 @@ import Link from "next/link";
 import AppShell from "@/components/app-shell";
 import SingleSmsComposer from "@/components/sms/single-sms-composer";
 import { normalizeIranMobile } from "@/lib/sms/melipayamak";
+import { tehranDateKey } from "@/lib/finance/metrics";
 import { readHistory } from "@/lib/supabase/read-history";
 import { createClient } from "@/lib/supabase/server";
 
 import sales from "../sales.module.css";
 import { INTRO_OFFERS, PAD_INTRO_SMS } from "./intro-copy";
 import styles from "./intro.module.css";
+import ProvincePicker from "./province-picker";
 import RefreshQueue from "./refresh-queue";
 import IntroTemplateEditor from "./template-editor";
 
 const path = "/sales/intro";
 const noProvince = "استان نامشخص";
+const DAILY_LIMIT = 50;
 const historyPageSize = 12;
 const number = new Intl.NumberFormat("fa-IR");
 const date = new Intl.DateTimeFormat("fa-IR", { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Tehran" });
@@ -133,15 +136,25 @@ export default async function ProspectIntroductions({ searchParams }: {
     .sort((a, b) => provinceRank(b) - provinceRank(a) || a.localeCompare(b, "fa"));
   const province = typeof params.province === "string" && provinceNames.includes(params.province) ? params.province : "";
   const inProvince = leads.filter(lead => !province || (lead.province_resolved ?? noProvince) === province);
-  // Right column: not messaged yet, provinces with the most buyers first; clinics
-  // without a mobile stay at the end of their province.
-  const waitingLeads = groupByProvince(inProvince.filter(lead => !contacted(lead))
-    .toSorted((a, b) => Number(b.ready) - Number(a.ready)))
-    .sort((a, b) => provinceRank(b.province) - provinceRank(a.province) || a.province.localeCompare(b.province, "fa"));
+  // Right column: at most 50 introductions a day. Each SMS sent today uses one
+  // place, so the column shrinks as clinics move to the messaged list.
+  const today = tehranDateKey(new Date());
+  const sentToday = introductions.rows.filter(row => tehranDateKey(new Date(row.created_at)) === today).length;
+  const placesLeft = Math.max(0, DAILY_LIMIT - sentToday);
+  const notMessaged = inProvince.filter(lead => !contacted(lead));
+  const suggested = notMessaged.filter(lead => lead.ready)
+    .toSorted((a, b) => provinceRank(b.province_resolved ?? noProvince) - provinceRank(a.province_resolved ?? noProvince))
+    .slice(0, placesLeft);
+  const suggestedIds = new Set(suggested.map(lead => lead.id));
+  const waitingLeads = groupByProvince(suggested);
+  const laterCount = notMessaged.filter(lead => lead.ready && !suggestedIds.has(lead.id)).length;
+  const noMobileCount = notMessaged.filter(lead => !lead.mobile).length;
+  const provinceOptions = provinceNames.map(name => ({
+    name, count: leads.filter(lead => (lead.province_resolved ?? noProvince) === name && !contacted(lead)).length,
+  }));
   // Left column: messaged, newest first.
   const messagedLeads = inProvince.filter(contacted)
     .toSorted((a, b) => (b.intro?.created_at ?? "").localeCompare(a.intro?.created_at ?? ""));
-  const waitingCount = waitingLeads.reduce((sum, group) => sum + group.leads.length, 0);
   // Keep the selected clinic in the message pane after it moves to the messaged list.
   const selected = failed ? undefined : inProvince.find(lead => lead.id === params.clinic);
   const source = selected?.lead_source && /^https?:\/\//i.test(selected.lead_source) ? selected.lead_source : null;
@@ -173,26 +186,26 @@ export default async function ProspectIntroductions({ searchParams }: {
   }
 
   return (
-    <AppShell active="sales" title="پیامک معرفی به کلینیک‌ها" subtitle="انتخاب کلینیک، آماده‌سازی پیام معرفی و بررسی وضعیت تحویل">
+    <AppShell active="sales" title="پیامک معرفی به کلینیک‌ها" subtitle="روزی ۵۰ کلینیک تازه؛ هر کلینیکی که پیامک بگیرد به ستون پیامک‌گرفته‌ها می‌رود"
+      toolbar={<ProvincePicker action={path} value={province} options={provinceOptions} />}>
       <RefreshQueue />
-      <form className={styles.filters} method="get" action={path}>
-        <label>استان
-          <select name="province" defaultValue={province}>
-            <option value="">همهٔ استان‌ها</option>
-            {provinceNames.map(name => <option key={name} value={name}>{name}</option>)}
-          </select>
-        </label>
-        <button type="submit">نمایش</button>
+      <nav className={styles.filters} aria-label="کارهای دیگر">
         <Link href="/sales/intro/import">افزودن یکجای مشتری بالقوه</Link>
         <Link href="/sales">قیف فروش</Link>
-      </form>
+      </nav>
       {failed ? (
         <p role="alert" className={sales.error}>فهرست کلینیک‌ها یا وضعیت ارسال خوانده نشد.</p>
       ) : (
         <div className={styles.columns}>
           <LeadColumn id="intro-waiting" title="مشتریان بالقوه"
-            hint={`${number.format(waitingCount)} کلینیک هنوز پیامک معرفی نگرفته‌اند. استان‌هایی که مشتری بیشتری در آن‌ها داریم بالاترند. با پیامک‌دادن، کلینیک به ستون کناری می‌رود.`}
-            empty={leads.length ? "همهٔ مشتریان بالقوه پیامک گرفته‌اند. مشتری بالقوهٔ تازه اضافه کنید." : "هنوز مشتری بالقوه‌ای ثبت نشده است."}
+            hint={[
+              `امروز ${number.format(sentToday)} پیامک از سقف ${number.format(DAILY_LIMIT)} پیامک روزانه رفته است.`,
+              "استان‌هایی که مشتری بیشتری در آن‌ها داریم بالاترند.",
+              laterCount ? `${number.format(laterCount)} کلینیک دیگر برای روزهای بعد در صف‌اند.` : "",
+              noMobileCount ? `${number.format(noMobileCount)} کلینیک شمارهٔ موبایل ندارند و نشان داده نمی‌شوند.` : "",
+            ].filter(Boolean).join(" ")}
+            empty={placesLeft === 0 ? "سقف ۵۰ پیامک امروز پر شده است. فردا فهرست تازه می‌آید."
+              : leads.length ? "کلینیک پیامک‌نگرفته‌ای نمانده است. مشتری بالقوهٔ تازه اضافه کنید." : "هنوز مشتری بالقوه‌ای ثبت نشده است."}
             groups={waitingLeads} selectedId={selected?.id} link={messageLink} />
           <LeadColumn id="intro-messaged" title="پیامک‌گرفته‌ها"
             hint={`${number.format(messagedLeads.length)} کلینیک پیامک معرفی گرفته‌اند؛ جدیدترین بالا. برای سابقه و ثبت نتیجه روی هر کدام بزنید.`}

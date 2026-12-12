@@ -83,11 +83,14 @@ export default async function AppShell({
   active,
   title,
   subtitle,
+  toolbar,
   children,
 }: {
   active: string;
   title: string;
   subtitle?: string;
+  /** Page controls shown in the top bar, such as a filter. */
+  toolbar?: React.ReactNode;
   children: React.ReactNode;
 }) {
   const team = await getTeamContext();
@@ -138,6 +141,7 @@ export default async function AppShell({
             <h1>{title}</h1>
             {subtitle ? <p className="topbar-subtitle">{subtitle}</p> : null}
           </div>
+          {toolbar ? <div className="topbar-toolbar">{toolbar}</div> : null}
           <div className="profile">
             <div className="avatar">{userName.slice(0, 1)}</div>
             <div className="profile-details">

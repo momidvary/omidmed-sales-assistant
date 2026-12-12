@@ -85,3 +85,24 @@
   .columns { grid-template-columns: minmax(0, 1fr); }
   .columns .panel { max-height: none; }
 }
+
+.provincePicker {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 10px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface);
+  font-size: 14px;
+  font-weight: 700;
+}
+.provincePicker select {
+  min-width: 170px;
+  padding: 7px 10px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface);
+  font: inherit;
+  font-weight: 500;
+}
