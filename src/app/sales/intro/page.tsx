@@ -14,7 +14,6 @@ import IntroTemplateEditor from "./template-editor";
 
 const path = "/sales/intro";
 const noProvince = "استان نامشخص";
-const DAILY_LIMIT = 50;
 const historyPageSize = 12;
 const number = new Intl.NumberFormat("fa-IR");
 const date = new Intl.DateTimeFormat("fa-IR", { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Tehran" });
@@ -58,8 +57,8 @@ function groupByProvince(leads: Lead[]) {
   return [...groups.values()];
 }
 
-function LeadColumn({ id, title, hint, empty, groups, selectedId, link }: {
-  id: string; title: string; hint: string; empty: string; groups: Group[];
+function LeadColumn({ id, title, hint, empty, groups, showProvince = false, selectedId, link }: {
+  id: string; title: string; hint: string; empty: string; groups: Group[]; showProvince?: boolean;
   selectedId: string | undefined; link: (clinic?: string) => string;
 }) {
   return (
@@ -70,12 +69,12 @@ function LeadColumn({ id, title, hint, empty, groups, selectedId, link }: {
       <p className={styles.hint}>{hint}</p>
       {groups.length === 0 ? <p className={styles.hint}>{empty}</p> : groups.map(group => (
         <div key={group.province} className={styles.cityGroup}>
-          <h3>{group.province} <span>{number.format(group.leads.length)} کلینیک</span></h3>
+          {group.province && <h3>{group.province} <span>{number.format(group.leads.length)} کلینیک</span></h3>}
           <ul className={styles.leadList}>
             {group.leads.map(lead => (
               <li key={lead.id}>
                 <Link href={link(lead.id)} prefetch={false} aria-current={selectedId === lead.id ? "true" : undefined}>
-                  <div><strong>{lead.name}</strong><small>{[lead.city, leadStatus(lead)].filter(Boolean).join(" · ")}</small></div>
+                  <div><strong>{lead.name}</strong><small>{[showProvince ? lead.province_resolved : null, lead.city !== lead.province_resolved ? lead.city : null, leadStatus(lead)].filter(Boolean).join(" · ")}</small></div>
                   {lead.phone && <span dir="ltr">{lead.phone}</span>}
                 </Link>
               </li>
@@ -91,7 +90,7 @@ function leadStatus(lead: Lead) {
   if (lead.intro) return deliveryLabel(lead.intro);
   if (lead.lead_stage && stages[lead.lead_stage]) return stages[lead.lead_stage];
   if (!lead.mobile) return "موبایل ثبت نشده";
-  return lead.ready ? "در فهرست امروز" : "خارج از فهرست امروز";
+  return "آمادهٔ پیامک معرفی";
 }
 
 export default async function ProspectIntroductions({ searchParams }: {
@@ -99,7 +98,7 @@ export default async function ProspectIntroductions({ searchParams }: {
 }) {
   const params = await searchParams;
   const supabase = await createClient();
-  const [customers, introductions, template, queue] = await Promise.all([
+  const [customers, introductions, template, buyers] = await Promise.all([
     readHistory<Prospect>((from, to) => supabase.from("customers")
       .select("id,name,phone,city,province_resolved,lead_source,lead_stage")
       .eq("status", "prospect").is("archived_at", null)
@@ -108,35 +107,42 @@ export default async function ProspectIntroductions({ searchParams }: {
       .select("recipient,request_success,delivery_status,created_at").eq("source", "prospect_intro")
       .or("request_success.eq.true,delivery_status.eq.unknown").order("id").range(from, to)),
     supabase.from("prospect_intro_templates").select("message_text").maybeSingle(),
-    supabase.rpc("daily_prospect_intro_queue"),
+    readHistory<{ province_resolved: string | null }>((from, to) => supabase.from("customers")
+      .select("province_resolved").eq("status", "active").is("archived_at", null)
+      .not("province_resolved", "is", null).order("id").range(from, to)),
   ]);
   const defaultText = template.data?.message_text ?? PAD_INTRO_SMS;
   const presets = INTRO_OFFERS.some(offer => offer.text === defaultText)
     ? INTRO_OFFERS
     : [...INTRO_OFFERS, { label: "متن پیش‌فرض تیم", text: defaultText }];
-  const failed = customers.error || introductions.error || queue.error;
-  const queueOrder = new Map((queue.data as { id: string; phone: string }[] | null ?? [])
-    .map((row, index) => [row.id, { phone: row.phone, index }]));
+  const failed = customers.error || introductions.error || buyers.error;
+  const buyersByProvince = new Map<string, number>();
+  for (const row of buyers.rows) {
+    if (row.province_resolved) buyersByProvince.set(row.province_resolved, (buyersByProvince.get(row.province_resolved) ?? 0) + 1);
+  }
   const byMobile = new Map(introductions.rows.map(row => [row.recipient, row]));
+  const contacted = (lead: Pick<Lead, "intro" | "lead_stage">) =>
+    Boolean(lead.intro) || Boolean(lead.lead_stage && lead.lead_stage !== "new");
   const leads: Lead[] = customers.rows.map(customer => {
     const mobile = normalizeIranMobile(customer.phone);
     const intro = mobile ? byMobile.get(mobile) : undefined;
-    const ready = Boolean(mobile && queueOrder.get(customer.id)?.phone === mobile && !intro);
-    return { ...customer, mobile, intro, ready };
+    return { ...customer, mobile, intro, ready: Boolean(mobile) && !contacted({ intro, lead_stage: customer.lead_stage }) };
   });
+  const provinceRank = (name: string) => name === noProvince ? -1 : buyersByProvince.get(name) ?? 0;
   const provinceNames = [...new Set(leads.map(lead => lead.province_resolved ?? noProvince))]
-    .sort((a, b) => Number(a === noProvince) - Number(b === noProvince) || a.localeCompare(b, "fa"));
+    .sort((a, b) => provinceRank(b) - provinceRank(a) || a.localeCompare(b, "fa"));
   const province = typeof params.province === "string" && provinceNames.includes(params.province) ? params.province : "";
   const inProvince = leads.filter(lead => !province || (lead.province_resolved ?? noProvince) === province);
-  const todayLeads = groupByProvince(inProvince.filter(lead => lead.ready)
-    .toSorted((a, b) => queueOrder.get(a.id)!.index - queueOrder.get(b.id)!.index));
-  const contacted = (lead: Lead) => Boolean(lead.intro) || Boolean(lead.lead_stage && lead.lead_stage !== "new");
-  const followupLeads = groupByProvince(inProvince.filter(contacted)
-    .toSorted((a, b) => (b.intro?.created_at ?? "").localeCompare(a.intro?.created_at ?? "")));
-  const todayCount = todayLeads.reduce((sum, group) => sum + group.leads.length, 0);
-  const followupCount = followupLeads.reduce((sum, group) => sum + group.leads.length, 0);
-  const waiting = inProvince.filter(lead => !lead.ready && !contacted(lead) && lead.mobile).length;
-  // Keep the selected clinic in the message pane after it leaves the ready list.
+  // Right column: not messaged yet, provinces with the most buyers first; clinics
+  // without a mobile stay at the end of their province.
+  const waitingLeads = groupByProvince(inProvince.filter(lead => !contacted(lead))
+    .toSorted((a, b) => Number(b.ready) - Number(a.ready)))
+    .sort((a, b) => provinceRank(b.province) - provinceRank(a.province) || a.province.localeCompare(b.province, "fa"));
+  // Left column: messaged, newest first.
+  const messagedLeads = inProvince.filter(contacted)
+    .toSorted((a, b) => (b.intro?.created_at ?? "").localeCompare(a.intro?.created_at ?? ""));
+  const waitingCount = waitingLeads.reduce((sum, group) => sum + group.leads.length, 0);
+  // Keep the selected clinic in the message pane after it moves to the messaged list.
   const selected = failed ? undefined : inProvince.find(lead => lead.id === params.clinic);
   const source = selected?.lead_source && /^https?:\/\//i.test(selected.lead_source) ? selected.lead_source : null;
 
@@ -184,14 +190,15 @@ export default async function ProspectIntroductions({ searchParams }: {
         <p role="alert" className={sales.error}>فهرست کلینیک‌ها یا وضعیت ارسال خوانده نشد.</p>
       ) : (
         <div className={styles.columns}>
-          <LeadColumn id="intro-today" title={`${number.format(DAILY_LIMIT)} پیشنهاد امروز`}
-            hint={`${number.format(todayCount)} کلینیک آماده برای پیامک معرفی${waiting ? ` · ${number.format(waiting)} کلینیک دیگر برای روزهای بعد در صف است` : ""}. استان‌هایی که مشتری بیشتری در آن‌ها داریم اول آمده‌اند.`}
-            empty={leads.length ? "امروز پیشنهاد دیگری نمانده است. مشتری بالقوهٔ تازه اضافه کنید." : "هنوز مشتری بالقوه‌ای ثبت نشده است."}
-            groups={todayLeads} selectedId={selected?.id} link={messageLink} />
-          <LeadColumn id="intro-followup" title="پیام‌گرفته‌ها و پیگیری"
-            hint={`${number.format(followupCount)} کلینیک پیامک معرفی گرفته‌اند یا در حال پیگیری‌اند. با کلیک، سابقه و ثبت نتیجه را ببینید.`}
+          <LeadColumn id="intro-waiting" title="مشتریان بالقوه"
+            hint={`${number.format(waitingCount)} کلینیک هنوز پیامک معرفی نگرفته‌اند. استان‌هایی که مشتری بیشتری در آن‌ها داریم بالاترند. با پیامک‌دادن، کلینیک به ستون کناری می‌رود.`}
+            empty={leads.length ? "همهٔ مشتریان بالقوه پیامک گرفته‌اند. مشتری بالقوهٔ تازه اضافه کنید." : "هنوز مشتری بالقوه‌ای ثبت نشده است."}
+            groups={waitingLeads} selectedId={selected?.id} link={messageLink} />
+          <LeadColumn id="intro-messaged" title="پیامک‌گرفته‌ها"
+            hint={`${number.format(messagedLeads.length)} کلینیک پیامک معرفی گرفته‌اند؛ جدیدترین بالا. برای سابقه و ثبت نتیجه روی هر کدام بزنید.`}
             empty="هنوز به کلینیکی پیامک معرفی نرفته است."
-            groups={followupLeads} selectedId={selected?.id} link={messageLink} />
+            groups={messagedLeads.length ? [{ province: "", leads: messagedLeads }] : []} showProvince
+            selectedId={selected?.id} link={messageLink} />
         </div>
       )}
 
