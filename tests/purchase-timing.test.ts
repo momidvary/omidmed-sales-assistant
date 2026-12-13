@@ -3,9 +3,11 @@ import test from "node:test";
 import { isReorderUnit } from "../src/lib/sales/reorder-unit";
 
 import {
+  isDue,
   predictNeed,
   productRunOut,
   purchaseCycle,
+  reminderLead,
   timingReason,
   timingSignal,
 } from "../src/lib/sales/purchase-timing";
@@ -25,8 +27,8 @@ test("the cycle is the median gap, so one long silence does not distort it", () 
   assert.equal(purchaseCycle([daysAgo(10), daysAgo(10)]), null, "two invoices on one day are one purchase");
 });
 
-test("a double order lasts twice as long", () => {
-  // 10 packs every 30 days, then 20 packs: the next need is 60 days out.
+test("a double order lasts longer, but not twice as long", () => {
+  // 10 packs every 30 days, then 20 packs: 30 * sqrt(2) days.
   const items = [
     { date: daysAgo(70), product: "ملحفه", quantity: 10 },
     { date: daysAgo(40), product: "ملحفه", quantity: 10 },
@@ -34,11 +36,11 @@ test("a double order lasts twice as long", () => {
   ];
   const runOut = productRunOut(items);
   assert.equal(runOut?.product, "ملحفه");
-  assert.equal(runOut?.intervalDays, 60);
+  assert.equal(runOut?.intervalDays, 42);
 
   const prediction = predictNeed({ invoiceDates: items.map((item) => item.date), items, now })!;
   assert.equal(prediction.basis, "product");
-  assert.equal(prediction.daysToDue, 50);
+  assert.equal(prediction.daysToDue, 32);
   assert.equal(timingSignal(prediction), null, "far from the run-out date: no message yet");
 });
 
@@ -48,7 +50,7 @@ test("the product that runs out first, among reliable ones, decides", () => {
     { date: daysAgo(55), product: "ژل", quantity: 5 },
     { date: daysAgo(30), product: "ژل", quantity: 5 },
     { date: daysAgo(20), product: "ژل", quantity: 1 },
-    // Sheets: 3 purchases, runs out in ~40 days.
+    // Sheets: 3 purchases, runs out in ~22 days.
     { date: daysAgo(80), product: "ملحفه", quantity: 10 },
     { date: daysAgo(50), product: "ملحفه", quantity: 10 },
     { date: daysAgo(20), product: "ملحفه", quantity: 20 },
@@ -58,7 +60,9 @@ test("the product that runs out first, among reliable ones, decides", () => {
 
 test("the best moment is just before the need; a long silence is win-back", () => {
   const regular = { basis: "cycle" as const, intervalDays: 30, daysToDue: 0, daysSinceLast: 0, regular: true, product: null };
-  assert.equal(timingSignal({ ...regular, progress: 0.8 }), null);
+  assert.equal(timingSignal({ ...regular, progress: 0.6, daysToDue: 11 }), null);
+  assert.equal(timingSignal({ ...regular, progress: 0.7, daysToDue: 10 })?.kind, "reorder");
+  assert.equal(timingSignal({ ...regular, intervalDays: 120, progress: 0.9, daysToDue: 12 }), null, "a long cycle starts 10 days ahead, not weeks");
   assert.deepEqual(timingSignal({ ...regular, progress: 0.9 }), { kind: "reorder", points: 35 });
   assert.deepEqual(timingSignal({ ...regular, progress: 1.2 }), { kind: "reorder", points: 30 });
   assert.deepEqual(timingSignal({ ...regular, progress: 2.5 }), { kind: "winback", points: 30 });
@@ -151,7 +155,7 @@ test("standalone pads and different needle sizes retain their own time series", 
     ({ date: daysAgo(ago), product, articleCode, quantity });
   const pads = [line(90, "پد قدیمی", null, 500), line(60, "پد قدیمی", "P", 500),
     line(30, "پد جدید", "P", 1000)];
-  assert.equal(predictNeed({ items: pads, invoiceDates: pads.map(x => x.date), now })?.intervalDays, 60);
+  assert.equal(predictNeed({ items: pads, invoiceDates: pads.map(x => x.date), now })?.intervalDays, 42);
   const needles = [line(100, "نیدل", "N1", 1), line(60, "نیدل", "N1", 1), line(20, "نیدل", "N1", 1),
     line(60, "نیدل", "N2", 1), line(35, "نیدل", "N2", 1), line(10, "نیدل", "N2", 1)];
   const prediction = predictNeed({ items: needles, invoiceDates: needles.map(x => x.date), now })!;
@@ -220,4 +224,35 @@ test("stock counts require real distinct calendar dates and non-negative whole q
     { date: daysAgo(0), quantity: 0.5 }, { date: daysAgo(0), quantity: -1 }]) {
     assert.equal(isReorderUnit({ ...stockUnit, stockCounts: [count] }), false);
   }
+});
+
+test("colours and models of one product group share a forecast", () => {
+  const line = (ago: number, articleCode: string, product: string, quantity = 100) => ({ date: daysAgo(ago), articleCode, product, quantity });
+  // A different sheet colour each time: no single SKU repeats, the group does every 30 days.
+  const sheets = [line(85, "0202001", "ملحفه سفید"), line(55, "0202013", "ملحفه آبی روشن"), line(25, "0205002", "ملحفه کشدار")];
+  const prediction = predictNeed({ items: sheets, invoiceDates: sheets.map(x => x.date), now })!;
+  assert.equal(prediction.product, "ملحفه");
+  assert.equal(prediction.productKey, "family:02");
+  assert.equal(prediction.intervalDays, 30);
+  assert.equal(prediction.daysToDue, 5);
+  assert.equal(isDue(prediction), true);
+
+  // A pack of 100 needles after packs of 1000 says nothing about how long it lasts.
+  const needles = [line(90, "0401001", "نیدل هزارتایی", 1), line(60, "0413001", "نیدل صدعددی", 10), line(30, "0401001", "نیدل هزارتایی", 1)];
+  assert.equal(predictNeed({ items: needles, invoiceDates: needles.map(x => x.date), now })?.intervalDays, 30);
+});
+
+test("the reminder starts 4 days ahead of a counted run-out and up to 10 days ahead of an estimate", () => {
+  const unit = { ...stockUnit, leadDays: undefined };
+  const items = stockItems([[12, 46]]);
+  const counted = predictNeed({ items, invoiceDates: items.map(i => i.date), now, unit })!;
+  assert.equal(reminderLead(counted), 4);
+  assert.equal(reminderLead({ intervalDays: 90 }), 10);
+  assert.equal(reminderLead({ intervalDays: 9 }), 3);
+  assert.equal(isDue({ ...counted, daysToDue: 5 }), false);
+  assert.equal(isDue({ ...counted, daysToDue: 4 }), true);
+  const estimate = { basis: "product" as const, intervalDays: 60, progress: 1, daysSinceLast: 60, daysToDue: 0, regular: true, product: "پد", intervals: 2 };
+  assert.equal(isDue(estimate), true);
+  assert.equal(isDue({ ...estimate, intervals: 1 }), false, "one gap is too little to push someone to the top");
+  assert.equal(isDue({ ...estimate, daysToDue: -8 }), false);
 });

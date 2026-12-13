@@ -2,7 +2,7 @@ import { tehranDateKey } from "@/lib/finance/metrics";
 import { ReorderForm } from "./reorder-form";
 import { readHistory } from "@/lib/supabase/read-history";
 import { identifyProducts, isReorderUnit, type ItemPurchase } from "@/lib/sales/reorder-unit";
-import { predictNeed, timingReason } from "@/lib/sales/purchase-timing";
+import { predictNeed, reminderLead, timingReason } from "@/lib/sales/purchase-timing";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import AppShell from "@/components/app-shell";
@@ -123,7 +123,7 @@ export default async function ManageCustomerPage({
     forecast = timingReason(prediction);
     if (prediction.basis !== "single") {
       forecast += " · " + forecastDate(prediction.daysToDue);
-      if (prediction.leadDays !== undefined) forecast += " · شروع پیگیری از " + forecastDate(prediction.daysToDue - prediction.leadDays);
+      forecast += " · شروع پیگیری از " + forecastDate(prediction.daysToDue - reminderLead(prediction));
     }
   }
   const errorMessage = query.error

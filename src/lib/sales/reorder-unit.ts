@@ -80,6 +80,26 @@ export function identifyProducts(items: ItemPurchase[]) {
   });
 }
 
+// Holoo article codes start with the product group. Colours, sizes and brands in
+// one group replace each other for a clinic, so "when do they run out" is asked of
+// the group. Needle packs hold 100, 500 or 1000 pieces, so their counts are not compared.
+const FAMILIES: Record<string, { label: string; comparable: boolean }> = {
+  "01": { label: "پد", comparable: true },
+  "02": { label: "ملحفه", comparable: true },
+  "03": { label: "کیف", comparable: true },
+  "04": { label: "نیدل", comparable: false },
+  "05": { label: "ژل", comparable: true },
+  "06": { label: "استرپ", comparable: true },
+  "12": { label: "الکترود", comparable: true },
+};
+
+/** The product group a SKU key belongs to; null when it stands on its own. */
+export function productFamily(key: string) {
+  const code = /^sku:(\d{2})\d{5}$/.exec(key)?.[1];
+  const family = code ? FAMILIES[code] : undefined;
+  return family ? { key: "family:" + code, ...family } : null;
+}
+
 /** Count units supplied by complete orders. A separate component order does not restart a pack cycle. */
 export function unitOrders(items: ReturnType<typeof identifyProducts>, unit: ReorderUnit) {
   const parts = new Map(unit.parts.flatMap((part, index) => part.keys.map(key => [key, index] as const)));

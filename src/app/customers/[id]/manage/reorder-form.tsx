@@ -29,7 +29,7 @@ function stockDate(value: string) {
 export function ReorderForm({ customerId, initial, options, forecast, today }: Props) {
   const [custom, setCustom] = useState(Boolean(initial));
   const [label, setLabel] = useState(initial?.label ?? "");
-  const [leadDays, setLeadDays] = useState(initial?.leadDays ?? 7);
+  const [leadDays, setLeadDays] = useState(initial?.leadDays ?? 4);
   const [parts, setParts] = useState(initial?.parts ?? [{ quantity: 1, keys: [] as string[] }]);
   const [threshold, setThreshold] = useState(initial?.reorderAt?.toString() ?? "");
   const [counts, setCounts] = useState(() => (initial?.stockCounts ?? []).map(count => ({
@@ -53,7 +53,7 @@ export function ReorderForm({ customerId, initial, options, forecast, today }: P
       <div className={styles.grid}>
         <label>مبنای پیش‌بینی
           <select value={custom ? "custom" : "auto"} onChange={e => setCustom(e.target.value === "custom")}>
-            <option value="auto">کالاهای خریداری‌شده، جداگانه</option>
+            <option value="auto">خودکار، بر اساس گروه کالا (پد، ملحفه، کیف…)</option>
             <option value="custom">پک یا گروه کالای مشخص</option>
           </select>
         </label>

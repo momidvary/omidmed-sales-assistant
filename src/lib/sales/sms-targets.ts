@@ -10,11 +10,16 @@ import { isServiceLine } from "@/lib/products/service-lines";
 import { persianLetters } from "@/lib/search/normalize";
 import { smsGreetingName } from "@/lib/sms/greeting";
 
-import { timingReason, timingSignal, type NeedPrediction } from "./purchase-timing";
+import { isDue, reminderLead, timingReason, timingSignal, type NeedPrediction } from "./purchase-timing";
 
 export const DAILY_SMS_TARGETS = 20;
 /** A customer gets at most one SMS in this many days. */
 export const SMS_COOLDOWN_DAYS = 14;
+/**
+ * A customer about to run out still gets the reminder when the last SMS was an
+ * ordinary one from before the reminder window, once this many days have passed.
+ */
+export const DUE_SMS_GAP_DAYS = 4;
 /**
  * A customer who stopped buying is not reminded every two weeks: one
  * win-back message, then a longer wait.
@@ -115,6 +120,8 @@ export type SmsTarget = {
   kind: TargetKind;
   kindLabel: string;
   score: number;
+  /** About to run out: listed before everyone else. */
+  due: boolean;
   reasons: string[];
   topProduct: string | null;
   note: string | null;
@@ -152,7 +159,10 @@ export function exclusionReason(
   if (customer.status === "lost") return "از دست رفته";
   if (customer.archived_at) return "بایگانی";
   if (!hasMobile) return "موبایل ندارد";
-  if (daysSince(signals.lastSmsAt, now) < SMS_COOLDOWN_DAYS) return "پیامک اخیر";
+  const smsAge = daysSince(signals.lastSmsAt, now);
+  const reminderOpenFor = timing && isDue(timing) ? reminderLead(timing) - timing.daysToDue : null;
+  const beforeReminder = reminderOpenFor !== null && smsAge >= DUE_SMS_GAP_DAYS && smsAge > reminderOpenFor + 1;
+  if (smsAge < SMS_COOLDOWN_DAYS && !beforeReminder) return "پیامک اخیر";
   if (kind === "winback" && daysSince(signals.lastSmsAt, now) < WINBACK_COOLDOWN_DAYS) return "پیامک اخیر";
   if (daysSince(signals.lastContactAt, now) < RECENT_CONTACT_DAYS) return "تماس اخیر";
   if (customer.next_followup_at && Date.parse(customer.next_followup_at) > now.getTime()) {
@@ -301,6 +311,7 @@ export function scoreSmsTarget(
     kind,
     kindLabel,
     score: Math.round(score),
+    due: Boolean(timing && isDue(timing)),
     reasons,
     // The product about to run out is the best thing to name in the message.
     topProduct: timing?.product ?? signals.topProduct,
@@ -366,7 +377,7 @@ export function rankSmsTargets(
   const seen = new Set<string>();
   return targets
     .filter((target): target is SmsTarget => Boolean(target))
-    .sort((a, b) => b.score - a.score || numeric(b.customer.total_sales) - numeric(a.customer.total_sales))
+    .sort((a, b) => Number(b.due) - Number(a.due) || b.score - a.score || numeric(b.customer.total_sales) - numeric(a.customer.total_sales))
     .filter((target) => {
       const key = phoneKey(target.customer.phone);
       if (!key) return true;
