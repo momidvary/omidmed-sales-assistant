@@ -310,7 +310,9 @@ export default async function Home({
   const byPriority = (a: WorkspaceItem, b: WorkspaceItem) =>
     Number(hasPhone(b)) - Number(hasPhone(a)) || scoreOf(b) - scoreOf(a) || byValue(a, b);
   const needsItems = items.filter((item) => item.need.needsFollowup).sort(byPriority);
-  const okItems = items.filter((item) => !item.need.needsFollowup).sort(byValue);
+  const okItems = items
+    .filter((item) => !item.need.needsFollowup && item.customer.status !== "prospect")
+    .sort(byValue);
   const listItems = view === "ok" ? okItems : needsItems;
 
   const pageSize = 50;

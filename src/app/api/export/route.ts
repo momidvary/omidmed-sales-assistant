@@ -151,6 +151,7 @@ export async function GET(request: NextRequest) {
       }
 
       const filtered = customers.filter((customer) => {
+        if (customer.status === "prospect") return false;
         if (type === "sms" && !validPhone(customer.phone)) return false;
         if (priority === "urgent" && !["vip", "high"].includes(customer.priority)) {
           return false;

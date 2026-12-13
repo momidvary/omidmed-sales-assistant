@@ -197,6 +197,7 @@ export default async function ProspectIntroductions({ searchParams }: {
       <RefreshQueue />
       <nav className={styles.filters} aria-label="کارهای دیگر">
         <Link href="/sales/intro/collect">جمع‌آوری خودکار از اینترنت</Link>
+        <Link href="/customers/new?type=prospect">افزودن یک مشتری بالقوه</Link>
         <Link href="/sales/intro/import">افزودن یکجای مشتری بالقوه</Link>
         <Link href="/sales">قیف فروش (مرحله‌های پیگیری)</Link>
       </nav>

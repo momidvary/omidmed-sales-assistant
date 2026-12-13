@@ -43,19 +43,8 @@ function paginationPages(currentPage: number, totalPages: number) {
 const statusLabel: Record<string, string> = {
   active: "فعال",
   inactive: "غیرفعال",
-  prospect: "بالقوه",
   lost: "از دست رفته",
   archived: "بایگانی",
-};
-
-const leadStageLabel: Record<string, string> = {
-  new: "جدید",
-  contacted: "تماس گرفته شد",
-  interested: "علاقه‌مند",
-  quoted: "قیمت ارسال شد",
-  decision: "در حال تصمیم‌گیری",
-  converted: "تبدیل‌شده",
-  lost: "از دست رفته",
 };
 
 const allowedTabs = new Set(["all", "needs", "ok", "archived"]);
@@ -67,9 +56,7 @@ type CustomerRow = {
   address: string | null;
   city: string | null;
   status: string;
-  lead_stage: string | null;
   lead_source: string | null;
-  potential_value: number | string | null;
   archived_at: string | null;
   next_followup_at: string | null;
   last_purchase_at: string | null;
@@ -137,8 +124,10 @@ export default async function CustomersPage({
       let query = supabase
         .from("customer_crm_summary")
         .select(
-          "id,name,phone,address,city,status,lead_stage,lead_source,potential_value,archived_at,next_followup_at,last_purchase_at,purchase_count,total_sales,avg_purchase_gap_days,days_since_last_purchase",
+          "id,name,phone,address,city,status,lead_source,archived_at,next_followup_at,last_purchase_at,purchase_count,total_sales,avg_purchase_gap_days,days_since_last_purchase",
         )
+        // Potential customers live only in «مشتریان بالقوه» (/sales/intro).
+        .neq("status", "prospect")
         .order("id")
         .range(from, to);
       query = tab === "archived"
@@ -229,7 +218,7 @@ export default async function CustomersPage({
     <AppShell
       active="customers"
       title="بانک مشتریان"
-      subtitle="مشتریان فعلی و بالقوه را ثبت، جست‌وجو و پیگیری کن."
+      subtitle="مشتریان فعلی را ثبت، جست‌وجو و پیگیری کن."
     >
       {params.deleted ? (
         <div className={styles.success}>
@@ -267,13 +256,6 @@ export default async function CustomersPage({
             href="/customers/new?type=customer"
           >
             + افزودن مشتری
-          </Link>
-
-          <Link
-            className={styles.addProspect}
-            href="/customers/new?type=prospect"
-          >
-            + مشتری بالقوه
           </Link>
         </div>
       </section>
@@ -361,7 +343,7 @@ export default async function CustomersPage({
                 ? "به صفحه اول بانک مشتریان برگرد."
                 : hasActiveFilter
                   ? "عبارت یا فیلتر دیگری را امتحان کن."
-                  : "یک مشتری فعلی یا مشتری بالقوه ثبت کن."}
+                  : "یک مشتری ثبت کن."}
             </p>
           </div>
         ) : (
@@ -375,7 +357,7 @@ export default async function CustomersPage({
                   <th>وضعیت</th>
                   <th>آخرین خرید</th>
                   <th>تعداد خرید</th>
-                  <th>جمع فروش / ارزش بالقوه</th>
+                  <th>جمع فروش</th>
                   <th>پیگیری</th>
                   <th>عملیات</th>
                 </tr>
@@ -419,13 +401,6 @@ export default async function CustomersPage({
                           ? "بایگانی"
                           : statusLabel[customer.status] ?? customer.status}
                       </span>
-
-                      {customer.status === "prospect" && customer.lead_stage ? (
-                        <small className={styles.stage}>
-                          {leadStageLabel[customer.lead_stage] ??
-                            customer.lead_stage}
-                        </small>
-                      ) : null}
                     </td>
 
                     <td>
@@ -442,10 +417,7 @@ export default async function CustomersPage({
                     <td>{number.format(customer.purchase_count ?? 0)}</td>
 
                     <td>
-                      {customer.status === "prospect" &&
-                      Number(customer.total_sales ?? 0) === 0
-                        ? formatMoney(customer.potential_value)
-                        : formatMoney(customer.total_sales)}
+                      {formatMoney(customer.total_sales)}
                     </td>
 
                     <td>
