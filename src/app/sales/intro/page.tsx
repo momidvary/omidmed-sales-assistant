@@ -19,7 +19,7 @@ import IntroTemplateEditor from "./template-editor";
 
 const path = "/sales/intro";
 const noProvince = "استان نامشخص";
-const DAILY_LIMIT = 50;
+const DAILY_LIMIT = 100;
 const historyPageSize = 12;
 const waitingPageSize = 50;
 const number = new Intl.NumberFormat("fa-IR");
@@ -146,7 +146,7 @@ export default async function ProspectIntroductions({ searchParams }: {
     .sort((a, b) => provinceRank(b) - provinceRank(a) || a.localeCompare(b, "fa"));
   const province = typeof params.province === "string" && provinceNames.includes(params.province) ? params.province : "";
   const inProvince = leads.filter(lead => !province || (lead.province_resolved ?? noProvince) === province);
-  // At most 50 introductions a day; each SMS sent today uses one place. The whole
+  // At most DAILY_LIMIT introductions a day; each SMS sent today uses one place. The whole
   // queue can be browsed, but the composer closes when no place is left.
   const today = tehranDateKey(new Date());
   const sentToday = introductions.rows.filter(row => tehranDateKey(new Date(row.created_at)) === today).length;
@@ -212,7 +212,7 @@ export default async function ProspectIntroductions({ searchParams }: {
   }
 
   return (
-    <AppShell active="sales" title="مشتریان بالقوه" subtitle="روزی تا ۵۰ پیامک معرفی؛ هر کلینیکی که پیامک بگیرد به ستون پیامک‌گرفته‌ها می‌رود"
+    <AppShell active="sales" title="مشتریان بالقوه" subtitle={`روزی تا ${number.format(DAILY_LIMIT)} پیامک معرفی؛ هر کلینیکی که پیامک بگیرد به ستون پیامک‌گرفته‌ها می‌رود`}
       toolbar={<ProvincePicker action={path} value={province} options={provinceOptions} />}>
       <RefreshQueue />
       <nav className={styles.filters} aria-label="کارهای دیگر">
