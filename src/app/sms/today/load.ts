@@ -288,6 +288,7 @@ export async function loadTodayTargets(supabase: Supabase, limit = DAILY_SMS_TAR
       kind: target.kind,
       kindLabel: target.kindLabel,
       score: target.score,
+      likelihood: target.likelihood,
       product: target.kind === "reorder" && prediction?.productKey && prediction.product
         ? { key: prediction.productKey, label: prediction.product }
         : null,

@@ -5,6 +5,7 @@ import { isReorderUnit } from "../src/lib/sales/reorder-unit";
 import {
   isDue,
   predictNeed,
+  purchaseLikelihood,
   productRunOut,
   purchaseCycle,
   reminderLead,
@@ -255,4 +256,18 @@ test("the reminder starts 4 days ahead of a counted run-out and up to 10 days ah
   assert.equal(isDue(estimate), true);
   assert.equal(isDue({ ...estimate, intervals: 1 }), false, "one gap is too little to push someone to the top");
   assert.equal(isDue({ ...estimate, daysToDue: -8 }), false);
+});
+
+test("how often a due customer buys sets the likelihood; a counted stock is always high", () => {
+  const due = { basis: "product" as const, intervalDays: 45, progress: 1, daysSinceLast: 45, daysToDue: 0, regular: false, product: "پد", intervals: 3 };
+  assert.equal(purchaseLikelihood({ ...due, recentPurchases: 5 }), "high");
+  assert.equal(purchaseLikelihood({ ...due, recentPurchases: 4 }), "medium");
+  assert.equal(purchaseLikelihood({ ...due, intervalDays: 46, recentPurchases: 9 }), "medium");
+  assert.equal(purchaseLikelihood({ ...due, intervalDays: 70, recentPurchases: 2 }), "low");
+  assert.equal(purchaseLikelihood({ ...due, intervalDays: 71, recentPurchases: 9 }), "low");
+  assert.equal(purchaseLikelihood({ ...due, daysToDue: 20, recentPurchases: 9 }), null, "not due: no label");
+  assert.equal(purchaseLikelihood({ ...due, basis: "stock", leadDays: 4, intervalDays: 200, recentPurchases: 1 }), "high");
+
+  const dates = [daysAgo(200), daysAgo(120), daysAgo(80), daysAgo(80), daysAgo(40), daysAgo(-3)];
+  assert.equal(predictNeed({ invoiceDates: dates, items: [], now })?.recentPurchases, 3, "distinct past days within 180 days");
 });

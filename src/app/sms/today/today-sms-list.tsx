@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, useTransition } from "react";
 
+import type { Likelihood } from "@/lib/sales/purchase-timing";
 import type { DismissalChoice, DismissedCustomer } from "@/lib/sms/daily-dismissals";
 import type { ListViewTarget } from "@/lib/sms/list-view";
 import { setDailySmsDismissal } from "./actions";
@@ -15,6 +16,7 @@ export type TodayTarget = ListViewTarget & {
   greeting: string;
   phone: string | null;
   kindLabel: string;
+  likelihood: Likelihood | null;
   reasons: string[];
   note: string | null;
   draft: string;
@@ -36,6 +38,8 @@ const dismissalChoices: { value: DismissalChoice; label: string }[] = [
   { value: "month", label: "۳۰ روز" },
   { value: "indefinite", label: "تا وقتی برگردانم" },
 ];
+
+const likelihoodLabels: Record<Likelihood, string> = { high: "زیاد", medium: "متوسط", low: "کم" };
 
 const aiPurpose: Record<string, string> = {
   first_purchase: "general",
@@ -366,6 +370,11 @@ export default function TodaySmsList({
                   <b>{target.name}</b>
                 </Link>
               </label>
+              {target.likelihood && (
+                <span className={`${styles.likelihood} ${styles[target.likelihood]}`}>
+                  احتمال خرید: {likelihoodLabels[target.likelihood]}
+                </span>
+              )}
               <span className={styles.kind}>{target.kindLabel}</span>
               <span className={styles.score}>امتیاز {number.format(target.score)}</span>
             </div>
