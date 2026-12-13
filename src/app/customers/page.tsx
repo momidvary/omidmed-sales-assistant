@@ -126,8 +126,10 @@ export default async function CustomersPage({
         .select(
           "id,name,phone,address,city,status,lead_source,archived_at,next_followup_at,last_purchase_at,purchase_count,total_sales,avg_purchase_gap_days,days_since_last_purchase",
         )
-        // Potential customers live only in «مشتریان بالقوه» (/sales/intro).
+        // Potential customers live only in «مشتریان بالقوه» (/sales/intro). One marked
+        // «از دست رفت» without ever buying was never a customer either.
         .neq("status", "prospect")
+        .or("status.neq.lost,purchase_count.gt.0")
         .order("id")
         .range(from, to);
       query = tab === "archived"

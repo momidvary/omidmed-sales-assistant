@@ -116,3 +116,7 @@
 .addForm button:disabled { opacity: 0.6; cursor: wait; }
 .addPanel .templateNotice { margin-top: 10px; font-size: 13px; line-height: 1.8; }
 .addPanel .templateNotice a { font-weight: 700; text-decoration: underline; }
+
+.pager { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--line); color: var(--muted); font-size: 13px; }
+.pager a { padding: 8px 14px; border: 1px solid var(--line); border-radius: 8px; color: var(--primary-dark); font-weight: 700; text-decoration: none; }
+.pager a:hover { border-color: var(--primary); background: var(--surface-soft); }
