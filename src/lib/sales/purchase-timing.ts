@@ -8,7 +8,7 @@
 //   gap does not distort the way an average does.
 
 import { tehranDateKey } from "@/lib/finance/metrics";
-import { identifyProducts, reorderUnitKey, unitOrders, type ItemPurchase, type ReorderUnit } from "./reorder-unit";
+import { identifyProducts, productFamily, reorderUnitKey, unitOrders, type ItemPurchase, type ReorderUnit } from "./reorder-unit";
 export type { ItemPurchase } from "./reorder-unit";
 
 const DAY_MS = 86_400_000;
@@ -22,6 +22,12 @@ const REGULAR_SPREAD = 0.35;
 const STALE_PRODUCT_DAYS = 180;
 /** Share of a product's interval an order may come early without it. */
 const RUN_OUT_GRACE = 0.15;
+/** An estimate from purchases is rarely exact to the day, so the reminder starts early. */
+const ESTIMATE_LEAD_DAYS = 10;
+/** With a real stock count the run-out date is known well enough to wait. */
+const STOCK_LEAD_DAYS = 4;
+/** A bigger order lasts longer, but in a year of repeat orders not in full proportion. */
+const QUANTITY_WEIGHT = 0.5;
 
 export type NeedBasis = "stock" | "product" | "cycle" | "single";
 
@@ -113,11 +119,11 @@ function stockTiming(unit: ReorderUnit, orders: Order[], today: number): NeedPre
   return {
     basis: "stock", intervalDays, daysToDue, progress: 1 - daysToDue / intervalDays,
     daysSinceLast: today - fromDay, regular: false, product: unit.label,
-    productKey: reorderUnitKey(unit), reorderAt: threshold, leadDays: unit.leadDays ?? 7,
+    productKey: reorderUnitKey(unit), reorderAt: threshold, leadDays: unit.leadDays ?? STOCK_LEAD_DAYS,
   };
 }
 
-function intervalFor(orders: Order[]) {
+function intervalFor(orders: Order[], weight = 1) {
   const quantity = orders[orders.length - 1][1];
   const same: number[] = [];
   const scaled: number[] = [];
@@ -125,9 +131,9 @@ function intervalFor(orders: Order[]) {
     const [day, previousQuantity] = orders[i - 1];
     const gap = orders[i][0] - day;
     if (previousQuantity === quantity) same.push(gap);
-    scaled.push(gap * quantity / previousQuantity);
+    scaled.push(gap * (quantity / previousQuantity) ** weight);
   }
-  const gaps = same.length >= 2 ? same : scaled;
+  const gaps = weight === 1 && same.length >= 2 ? same : scaled;
   const typical = median(gaps);
   return {
     intervalDays: clampInterval(typical),
@@ -136,11 +142,11 @@ function intervalFor(orders: Order[]) {
   };
 }
 
-function pastError(orders: Order[]) {
+function pastError(orders: Order[], weight = 1) {
   const errors: number[] = [];
   // Replay recent completed intervals using only information available at each order.
   for (let i = Math.max(2, orders.length - 8); i < orders.length; i++) {
-    const estimate = intervalFor(orders.slice(0, i));
+    const estimate = intervalFor(orders.slice(0, i), weight);
     errors.push(Math.abs(estimate.intervalDays - (orders[i][0] - orders[i - 1][0])));
   }
   return errors.length >= 2 ? Math.round(median(errors)) : null;
@@ -149,31 +155,36 @@ function pastError(orders: Order[]) {
 export function productRunOut(items: ItemPurchase[], lastPurchaseDate?: string) {
   const byProduct = new Map<string, Map<number, number>>();
   const labels = new Map<string, { date: string; name: string }>();
+  const weights = new Map<string, number>();
   for (const item of identifyProducts(items)) {
-    const days = byProduct.get(item.key) ?? new Map<number, number>();
+    const family = productFamily(item.key);
+    const key = family?.key ?? item.key;
+    if (family && !family.comparable) weights.set(key, 0);
+    const days = byProduct.get(key) ?? new Map<number, number>();
     const day = dayIndex(item.date);
     days.set(day, (days.get(day) ?? 0) + item.quantity);
-    byProduct.set(item.key, days);
-    const latest = labels.get(item.key);
+    byProduct.set(key, days);
+    const latest = labels.get(key);
     if (!latest || latest.date <= item.date) {
-      const name = !item.legacyKey && item.articleCode ? `${item.product} (${item.articleCode})` : item.product;
-      labels.set(item.key, { date: item.date, name });
+      const name = family ? family.label : !item.legacyKey && item.articleCode ? `${item.product} (${item.articleCode})` : item.product;
+      labels.set(key, { date: item.date, name });
     }
   }
 
   const lastPurchase = items.reduce((last, item) => Math.max(last, dayIndex(item.date)),
     lastPurchaseDate ? dayIndex(lastPurchaseDate) : -Infinity);
-  let best: { product: string; productKey: string; lastDay: number; intervalDays: number; purchases: number; regular: boolean; intervals: number; orders: Order[] } | null = null;
+  let best: { product: string; productKey: string; lastDay: number; intervalDays: number; purchases: number; regular: boolean; intervals: number; weight: number; orders: Order[] } | null = null;
   for (const [product, days] of byProduct) {
     const purchases = [...days.entries()].sort((a, b) => a[0] - b[0]);
     if (purchases.length < 2) continue;
     const [lastDay] = purchases[purchases.length - 1];
     if (lastPurchase - lastDay > STALE_PRODUCT_DAYS) continue;
-    const estimate = intervalFor(purchases);
+    const weight = weights.get(product) ?? QUANTITY_WEIGHT;
+    const estimate = intervalFor(purchases, weight);
     const { intervalDays } = estimate;
     const grace = Math.max(MIN_INTERVAL_DAYS, Math.round(intervalDays * RUN_OUT_GRACE));
     if (lastDay + intervalDays + grace < lastPurchase) continue;
-    const candidate = { product: labels.get(product)!.name, productKey: product, lastDay, ...estimate, purchases: purchases.length, orders: purchases };
+    const candidate = { product: labels.get(product)!.name, productKey: product, lastDay, ...estimate, purchases: purchases.length, weight, orders: purchases };
     if (!best) {
       best = candidate;
       continue;
@@ -240,22 +251,32 @@ export function predictNeed(input: {
       ...build("product", runOut.lastDay, runOut.intervalDays, runOut.regular, runOut.product),
       productKey: runOut.productKey,
       intervals: runOut.intervals,
-      errorDays: pastError(runOut.orders),
+      errorDays: pastError(runOut.orders, runOut.weight),
     };
   }
-  if (cycle) return build("cycle", lastDay, cycle.medianDays, cycle.regular, null);
+  if (cycle) return { ...build("cycle", lastDay, cycle.medianDays, cycle.regular, null), intervals: cycle.purchases - 1 };
   return build("single", lastDay, SINGLE_PURCHASE_DAYS, false, null);
+}
+
+/** How many days before the predicted need the reminder starts. */
+export function reminderLead(prediction: Pick<NeedPrediction, "leadDays" | "intervalDays">) {
+  return prediction.leadDays ?? Math.min(ESTIMATE_LEAD_DAYS, Math.ceil(prediction.intervalDays / 3));
+}
+
+/** About to run out: inside the reminder window and at most a week past the date. */
+export function isDue(prediction: NeedPrediction) {
+  if (prediction.daysToDue > reminderLead(prediction)) return false;
+  return prediction.basis === "stock" || (prediction.daysToDue >= -7 && (prediction.intervals ?? 0) >= 2);
 }
 
 /**
  * Score and wording for the timing part of a target. The best moment is just
- * before the predicted need (85-100%), not after the customer has bought
- * elsewhere; a long silence is a win-back case instead.
+ * before the predicted need, not after the customer has bought elsewhere; a
+ * long silence is a win-back case instead.
  */
 export function timingSignal(prediction: NeedPrediction) {
   const { progress, basis, regular } = prediction;
-  const tooEarly = prediction.leadDays == null ? progress < 0.85 : prediction.daysToDue > prediction.leadDays;
-  if (tooEarly) return null;
+  if (prediction.daysToDue > reminderLead(prediction)) return null;
   if (basis === "stock") return { kind: "reorder" as const, points: 35 };
   const confidence = basis === "single" ? 0.6 : regular ? 1 : 0.75;
   if (progress >= 2 && basis !== "single") return { kind: "winback" as const, points: Math.round(30 * confidence) };

@@ -1,6 +1,6 @@
 import { tehranDateKey } from "./finance/metrics";
 import { predictNeed } from "./sales/purchase-timing";
-import { identifyProducts, isReorderUnit, reorderUnitKey, unitOrders, type ItemPurchase } from "./sales/reorder-unit";
+import { identifyProducts, isReorderUnit, productFamily, reorderUnitKey, unitOrders, type ItemPurchase } from "./sales/reorder-unit";
 import { DAILY_SMS_TARGETS, exclusionReason, rankSmsTargets, rfmScores, salesThresholds, salesTrend, scoreSmsTarget, type TargetCustomer } from "./sales/sms-targets";
 
 export type CoverageInvoice = { id: string; customer_id: string; invoice_date: string; total_amount: number | string; created_at?: string | null };
@@ -41,6 +41,9 @@ function add<K, T>(map: Map<K, T[]>, key: K, value: T) {
   if (values) values.push(value);
   else map.set(key, [value]);
 }
+
+/** Same grouping as the forecast, so "the same product" means the same here. */
+const productKey = (key: string) => productFamily(key)?.key ?? key;
 
 type History = { invoices: CoverageInvoice[]; items: ItemPurchase[] };
 
@@ -125,8 +128,9 @@ function repeatsForCustomer(customerId: string, group: History, customer: Covera
       if (past) previous.set(key, past);
     } else {
       for (const item of goods) {
-        if (item.date === day) ordered.set(item.key, item.product);
-        else if (item.date > (previous.get(item.key) ?? "")) previous.set(item.key, item.date);
+        const key = productKey(item.key);
+        if (item.date === day) ordered.set(key, productFamily(item.key)?.label ?? item.product);
+        else if (item.date > (previous.get(key) ?? "")) previous.set(key, item.date);
       }
     }
     for (const [key, product] of ordered) {
@@ -174,7 +178,7 @@ export function evaluateSalesCoverage(input: CoverageInput): CoverageReport {
         const items = view.items.filter(i => i.customerId === event.customerId);
         if (!items.length) continue;
         observedDay ??= day;
-        if (items.some(i => i.product?.key === event.key)) observedProductDay ??= day;
+        if (items.some(i => i.product && productKey(i.product.key) === event.key)) observedProductDay ??= day;
         const time = view.at ? Date.parse(view.at) : NaN;
         if (Number.isFinite(time)) firstViewTime = Math.min(firstViewTime, time);
       }

@@ -67,7 +67,7 @@ test("the near-term repeat boost requires a due product with at least two measur
     { ...quiet, timing: { ...timing, daysToDue, intervals } }, context)!.score;
   assert.equal(score(-7, 2), score(-8, 2) + 15);
   assert.equal(score(0, 2), score(0, 1) + 15);
-  assert.equal(scoreSmsTarget(base, { ...quiet, timing: { ...timing, progress: 0.6 } }, context), null);
+  assert.equal(scoreSmsTarget(base, { ...quiet, timing: { ...timing, progress: 0.6, daysToDue: 12 } }, context), null);
 });
 
 test("value raises the rank of customers who already have a reason", () => {
@@ -365,4 +365,23 @@ test("SMS greeting: a bare name is addressed as doctor; titles and businesses st
   const { readFileSync } = await import("node:fs");
   const list = readFileSync("src/app/sms/today/today-sms-list.tsx", "utf8");
   assert.match(list, /target\.patternAllowed \? channelChoice.*target\.kind === "winback" \? "text" : "pattern".*: "text"/, "only eligible rows can use the pattern, and win-back defaults to text");
+});
+
+test("customers about to run out are listed first, and an older ordinary SMS does not hide them", () => {
+  const timing = { basis: "product" as const, product: "ملحفه", productKey: "family:02", daysSinceLast: 55, intervalDays: 60,
+    progress: 55 / 60, regular: true, daysToDue: 5, intervals: 3 };
+  const due = scoreSmsTarget({ ...base, id: "due" }, { ...quiet, timing }, context)!;
+  const overdue = scoreSmsTarget({ ...base, id: "vip", priority: "vip", total_sales: 900_000_000 },
+    { ...quiet, wantsPrice: true, timing: { ...timing, daysToDue: -30, progress: 1.5 } }, context)!;
+  assert.ok(overdue.score > due.score);
+  assert.deepEqual(rankSmsTargets([overdue, due]).map((target) => target.customer.id), ["due", "vip"]);
+
+  // The window opened 5 days ago (10 days before the date).
+  const reason = (smsDaysAgo: number, prediction = timing) =>
+    exclusionReason(base, { lastSmsAt: daysAgo(smsDaysAgo), lastContactAt: null }, true, now, "reorder", prediction);
+  assert.equal(reason(8), null, "an ordinary SMS from before the window");
+  assert.equal(reason(5), "پیامک اخیر", "this cycle's reminder was already sent");
+  assert.equal(reason(2), "پیامک اخیر");
+  assert.equal(reason(3, { ...timing, daysToDue: 10 }), "پیامک اخیر", "at least four days between two SMS");
+  assert.equal(reason(8, { ...timing, daysToDue: 20 }), "پیامک اخیر", "not due: the ordinary wait applies");
 });

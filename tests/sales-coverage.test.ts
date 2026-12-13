@@ -89,7 +89,7 @@ test("historical ranks cap 20 and use neither outcome invoice nor a future custo
   assert.equal(r.evaluable, 21);
   assert.equal(r.replayed, 20);
   assert.equal(r.events.find(e => e.customerId === "20")?.replayDay, null);
-  assert.equal(r.events.find(e => e.customerId === "00")?.replayProductDay, "2026-02-28");
+  assert.equal(r.events.find(e => e.customerId === "00")?.replayProductDay, "2026-02-25");
   assert.equal(r.unknown, 21);
 });
 
@@ -103,4 +103,13 @@ test("backfilled invoice headers and their line items cannot become past evidenc
   assert.equal(r.replayed, 0);
   for (const invoice of d.invoices) invoice.created_at = "2026-02-28T04:30:00Z";
   assert.equal(evaluateSalesCoverage(d).replayed, 1);
+});
+
+test("another colour of the same product group is a repeat, and older lists that named one SKU still count", () => {
+  const d = base();
+  sale(d, "A", "2026-02-01", ["0202001"]);
+  sale(d, "A", "2026-03-01", ["0202013"]);
+  d.snapshots = [snapshot("2026-02-27", "sku:0202001"), snapshot("2026-02-28", "family:02")];
+  const r = evaluateSalesCoverage(d);
+  assert.deepEqual(r.events.map(e => [e.key, e.product, e.observedProductDay]), [["family:02", "ملحفه", "2026-02-27"]]);
 });

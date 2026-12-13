@@ -2,7 +2,7 @@ import Link from "next/link";
 
 import AppShell from "@/components/app-shell";
 import { tehranDateKey } from "@/lib/finance/metrics";
-import { DAILY_SMS_TARGETS, SMS_COOLDOWN_DAYS, WINBACK_COOLDOWN_DAYS } from "@/lib/sales/sms-targets";
+import { DAILY_SMS_TARGETS, DUE_SMS_GAP_DAYS, SMS_COOLDOWN_DAYS, WINBACK_COOLDOWN_DAYS } from "@/lib/sales/sms-targets";
 import { displayedList } from "@/lib/sms/list-view";
 import { createClient } from "@/lib/supabase/server";
 
@@ -53,7 +53,7 @@ export default async function TodaySmsPage({
           {!unavailableReason && (
             <p>
               از بین {number.format(candidates)} مشتری که امروز دلیلی برای پیام دارند، {number.format(items.length)} نفر با
-              بیشترین امتیاز آمده‌اند. امتیاز از موعد خرید، کم شدن خرید، قیمت گرفتن، ارزش مشتری و پیگیری‌های شما ساخته
+              بیشترین امتیاز آمده‌اند. اول کسانی می‌آیند که جنسشان رو به تمام شدن است. امتیاز از موعد خرید، کم شدن خرید، قیمت گرفتن، ارزش مشتری و پیگیری‌های شما ساخته
               می‌شود. بدهکاری هلو در آن حساب نمی‌شود.
             </p>
           )}
@@ -69,7 +69,7 @@ export default async function TodaySmsPage({
           {[
             [
               "پیامک اخیر",
-              `پیامک در ${number.format(SMS_COOLDOWN_DAYS)} روز اخیر (مشتری دورشده: ${number.format(WINBACK_COOLDOWN_DAYS)} روز)`,
+              `پیامک در ${number.format(SMS_COOLDOWN_DAYS)} روز اخیر (اگر جنسش رو به تمام شدن باشد ${number.format(DUE_SMS_GAP_DAYS)} روز؛ مشتری دورشده: ${number.format(WINBACK_COOLDOWN_DAYS)} روز)`,
             ],
             ["تماس اخیر", "تماس در هفته اخیر"],
             ["تا موعد پیگیری تعیین‌شده", "هنوز موعد تعیین‌شده نرسیده"],

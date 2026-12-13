@@ -76,10 +76,10 @@ async function loadSignals(supabase: Supabase, now: Date) {
           .order("product_name")
           .range(from, to),
     ),
-    readHistory<{ customer_id: string; followup_at: string; outcome: string }>((from, to) =>
+    readHistory<{ customer_id: string; followup_at: string; outcome: string; channel: string }>((from, to) =>
       supabase
         .from("followups")
-        .select("customer_id,followup_at,outcome")
+        .select("customer_id,followup_at,outcome,channel")
         .gte("followup_at", since(180))
         .order("followup_at", { ascending: false })
         .order("id")
@@ -183,7 +183,8 @@ async function loadSignals(supabase: Supabase, now: Date) {
     timing,
     rfm: invoices.error ? null : rfmScores(invoices.rows, now),
     products: topProducts(products.rows),
-    lastContact: latestContactByCustomer(followups.rows),
+    // Every SMS is also logged as a follow-up; it has its own cooldown and is not a call.
+    lastContact: latestContactByCustomer(followups.rows.filter((row) => row.channel !== "sms")),
     latestOutcome,
     lastSms,
     openQuotes: new Set(quotes.rows.map((row) => row.customer_id)),
