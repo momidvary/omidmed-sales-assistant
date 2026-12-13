@@ -10,7 +10,7 @@ import { isServiceLine } from "@/lib/products/service-lines";
 import { persianLetters } from "@/lib/search/normalize";
 import { smsGreetingName } from "@/lib/sms/greeting";
 
-import { isDue, reminderLead, timingReason, timingSignal, type NeedPrediction } from "./purchase-timing";
+import { isDue, purchaseLikelihood, reminderLead, timingReason, timingSignal, type Likelihood, type NeedPrediction } from "./purchase-timing";
 
 export const DAILY_SMS_TARGETS = 20;
 /** A customer gets at most one SMS in this many days. */
@@ -120,8 +120,8 @@ export type SmsTarget = {
   kind: TargetKind;
   kindLabel: string;
   score: number;
-  /** About to run out: listed before everyone else. */
-  due: boolean;
+  /** Set only when about to run out; these come first, the likeliest buyers on top. */
+  likelihood: Likelihood | null;
   reasons: string[];
   topProduct: string | null;
   note: string | null;
@@ -311,7 +311,7 @@ export function scoreSmsTarget(
     kind,
     kindLabel,
     score: Math.round(score),
-    due: Boolean(timing && isDue(timing)),
+    likelihood: timing ? purchaseLikelihood(timing) : null,
     reasons,
     // The product about to run out is the best thing to name in the message.
     topProduct: timing?.product ?? signals.topProduct,
@@ -367,6 +367,9 @@ export function topProducts(
   return new Map([...best].map(([id, entry]) => [id, entry.name]));
 }
 
+const LIKELIHOOD_RANK: Record<Likelihood, number> = { high: 3, medium: 2, low: 1 };
+const likelihoodRank = (target: SmsTarget) => (target.likelihood ? LIKELIHOOD_RANK[target.likelihood] : 0);
+
 export function rankSmsTargets(
   targets: Array<SmsTarget | null>,
   limit = DAILY_SMS_TARGETS,
@@ -377,7 +380,7 @@ export function rankSmsTargets(
   const seen = new Set<string>();
   return targets
     .filter((target): target is SmsTarget => Boolean(target))
-    .sort((a, b) => Number(b.due) - Number(a.due) || b.score - a.score || numeric(b.customer.total_sales) - numeric(a.customer.total_sales))
+    .sort((a, b) => likelihoodRank(b) - likelihoodRank(a) || b.score - a.score || numeric(b.customer.total_sales) - numeric(a.customer.total_sales))
     .filter((target) => {
       const key = phoneKey(target.customer.phone);
       if (!key) return true;

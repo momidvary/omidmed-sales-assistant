@@ -78,6 +78,7 @@
 }
 
 .kind,
+.likelihood,
 .score {
   padding: 4px 10px;
   border-radius: 20px;
@@ -93,6 +94,21 @@
 .score {
   background: var(--primary-soft);
   color: var(--primary-dark);
+}
+
+.high {
+  background: #d9f2df;
+  color: #17613a;
+}
+
+.medium {
+  background: #e3ecfa;
+  color: #2a4f86;
+}
+
+.low {
+  background: #eceeed;
+  color: #53615e;
 }
 
 .reasons {

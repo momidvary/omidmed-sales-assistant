@@ -385,3 +385,15 @@ test("customers about to run out are listed first, and an older ordinary SMS doe
   assert.equal(reason(3, { ...timing, daysToDue: 10 }), "پیامک اخیر", "at least four days between two SMS");
   assert.equal(reason(8, { ...timing, daysToDue: 20 }), "پیامک اخیر", "not due: the ordinary wait applies");
 });
+
+test("among customers about to run out, the likelier buyer comes first whatever the score", () => {
+  const timing = { basis: "product" as const, product: "پد", daysSinceLast: 38, intervalDays: 40, progress: 0.95,
+    regular: false, daysToDue: 2, intervals: 5, recentPurchases: 6 };
+  const likely = scoreSmsTarget({ ...base, id: "likely" }, { ...quiet, timing }, context)!;
+  const unlikely = scoreSmsTarget({ ...base, id: "unlikely", priority: "vip", total_sales: 900_000_000 },
+    { ...quiet, timing: { ...timing, intervalDays: 120, daysSinceLast: 118, recentPurchases: 2, regular: true } }, context)!;
+  const other = scoreSmsTarget({ ...base, id: "other", priority: "vip" }, { ...quiet, wantsPrice: true, timing: null }, context)!;
+  assert.deepEqual([likely.likelihood, unlikely.likelihood, other.likelihood], ["high", "low", null]);
+  assert.ok(unlikely.score > likely.score);
+  assert.deepEqual(rankSmsTargets([other, unlikely, likely]).map((target) => target.customer.id), ["likely", "unlikely", "other"]);
+});
