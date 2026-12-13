@@ -106,3 +106,13 @@
   font: inherit;
   font-weight: 500;
 }
+
+.addPanel { margin-bottom: 16px; }
+.addPanel h2 { margin: 0 0 10px; font-size: 17px; }
+.addForm { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 10px 12px; }
+.addForm label { display: grid; gap: 5px; flex: 1 1 180px; min-width: 0; font-size: 12px; font-weight: 700; }
+.addForm input { width: 100%; padding: 9px 11px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); font: inherit; font-weight: 500; }
+.addForm button { padding: 9px 22px; border: 0; border-radius: 8px; background: var(--primary-dark); color: #fff; font: inherit; font-weight: 700; cursor: pointer; }
+.addForm button:disabled { opacity: 0.6; cursor: wait; }
+.addPanel .templateNotice { margin-top: 10px; font-size: 13px; line-height: 1.8; }
+.addPanel .templateNotice a { font-weight: 700; text-decoration: underline; }
