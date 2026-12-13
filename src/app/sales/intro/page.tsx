@@ -1,4 +1,5 @@
 import Link from "next/link";
+import type { ReactNode } from "react";
 
 import AppShell from "@/components/app-shell";
 import SingleSmsComposer from "@/components/sms/single-sms-composer";
@@ -20,6 +21,7 @@ const path = "/sales/intro";
 const noProvince = "استان نامشخص";
 const DAILY_LIMIT = 50;
 const historyPageSize = 12;
+const waitingPageSize = 50;
 const number = new Intl.NumberFormat("fa-IR");
 const date = new Intl.DateTimeFormat("fa-IR", { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Tehran" });
 
@@ -29,7 +31,7 @@ type Prospect = {
 };
 type SmsStatus = { request_success: boolean; delivery_status: string | null };
 type Introduction = SmsStatus & { recipient: string; created_at: string };
-type Group = { province: string; leads: Lead[] };
+type Group = { province: string; leads: Lead[]; total?: number };
 type Lead = Prospect & { mobile: string | null; intro: Introduction | undefined; ready: boolean };
 
 const stages: Record<string, string> = {
@@ -62,9 +64,9 @@ function groupByProvince(leads: Lead[]) {
   return [...groups.values()];
 }
 
-function LeadColumn({ id, title, hint, empty, groups, showProvince = false, selectedId, link }: {
+function LeadColumn({ id, title, hint, empty, groups, showProvince = false, selectedId, link, children }: {
   id: string; title: string; hint: string; empty: string; groups: Group[]; showProvince?: boolean;
-  selectedId: string | undefined; link: (clinic?: string) => string;
+  selectedId: string | undefined; link: (clinic?: string) => string; children?: ReactNode;
 }) {
   return (
     <section className={styles.panel} aria-labelledby={`${id}-heading`}>
@@ -74,7 +76,7 @@ function LeadColumn({ id, title, hint, empty, groups, showProvince = false, sele
       <p className={styles.hint}>{hint}</p>
       {groups.length === 0 ? <p className={styles.hint}>{empty}</p> : groups.map(group => (
         <div key={group.province} className={styles.cityGroup}>
-          {group.province && <h3>{group.province} <span>{number.format(group.leads.length)} کلینیک</span></h3>}
+          {group.province && <h3>{group.province} <span>{number.format(group.total ?? group.leads.length)} کلینیک</span></h3>}
           <ul className={styles.leadList}>
             {group.leads.map(lead => (
               <li key={lead.id}>
@@ -87,6 +89,7 @@ function LeadColumn({ id, title, hint, empty, groups, showProvince = false, sele
           </ul>
         </div>
       ))}
+      {children}
     </section>
   );
 }
@@ -99,7 +102,7 @@ function leadStatus(lead: Lead) {
 }
 
 export default async function ProspectIntroductions({ searchParams }: {
-  searchParams: Promise<{ province?: string; clinic?: string; history?: string }>;
+  searchParams: Promise<{ province?: string; clinic?: string; history?: string; page?: string }>;
 }) {
   const params = await searchParams;
   const supabase = await createClient();
@@ -143,20 +146,26 @@ export default async function ProspectIntroductions({ searchParams }: {
     .sort((a, b) => provinceRank(b) - provinceRank(a) || a.localeCompare(b, "fa"));
   const province = typeof params.province === "string" && provinceNames.includes(params.province) ? params.province : "";
   const inProvince = leads.filter(lead => !province || (lead.province_resolved ?? noProvince) === province);
-  // Right column: at most 50 introductions a day. Each SMS sent today uses one
-  // place, so the column shrinks as clinics move to the messaged list.
+  // At most 50 introductions a day; each SMS sent today uses one place. The whole
+  // queue can be browsed, but the composer closes when no place is left.
   const today = tehranDateKey(new Date());
   const sentToday = introductions.rows.filter(row => tehranDateKey(new Date(row.created_at)) === today).length;
   const placesLeft = Math.max(0, DAILY_LIMIT - sentToday);
   const notMessaged = inProvince.filter(lead => !contacted(lead));
   // Clinics the team typed in by hand come first, or they would wait behind the whole imported list.
   const byHand = (lead: Lead) => Number(Boolean(lead.customer_code?.startsWith("MANUAL-")));
-  const suggested = notMessaged.filter(lead => lead.ready)
-    .toSorted((a, b) => byHand(b) - byHand(a) || provinceRank(b.province_resolved ?? noProvince) - provinceRank(a.province_resolved ?? noProvince))
-    .slice(0, placesLeft);
-  const suggestedIds = new Set(suggested.map(lead => lead.id));
-  const waitingLeads = groupByProvince(suggested);
-  const laterCount = notMessaged.filter(lead => lead.ready && !suggestedIds.has(lead.id)).length;
+  const queue = notMessaged.filter(lead => lead.ready)
+    .toSorted((a, b) => byHand(b) - byHand(a) || provinceRank(b.province_resolved ?? noProvince) - provinceRank(a.province_resolved ?? noProvince));
+  const waitingPages = Math.max(1, Math.ceil(queue.length / waitingPageSize));
+  const requestedWaitingPage = Number(params.page ?? "1");
+  const waitingPage = Number.isSafeInteger(requestedWaitingPage) ? Math.min(Math.max(1, requestedWaitingPage), waitingPages) : 1;
+  const queueTotals = new Map<string, number>();
+  for (const lead of queue) {
+    const name = lead.province_resolved ?? noProvince;
+    queueTotals.set(name, (queueTotals.get(name) ?? 0) + 1);
+  }
+  const waitingLeads = groupByProvince(queue.slice((waitingPage - 1) * waitingPageSize, waitingPage * waitingPageSize))
+    .map(group => ({ ...group, total: queueTotals.get(group.province) }));
   const noMobileCount = notMessaged.filter(lead => !lead.mobile).length;
   const provinceOptions = provinceNames.map(name => ({
     name, count: leads.filter(lead => (lead.province_resolved ?? noProvince) === name && !contacted(lead)).length,
@@ -186,16 +195,24 @@ export default async function ProspectIntroductions({ searchParams }: {
     .range(from, from + historyPageSize - 1);
   const pages = Math.ceil((history.count ?? 0) / historyPageSize);
 
+  function waitingPageLink(target: number) {
+    const query = new URLSearchParams();
+    if (province) query.set("province", province);
+    if (target > 1) query.set("page", String(target));
+    return `${path}${query.size ? `?${query}` : ""}#intro-waiting-heading`;
+  }
+
   function messageLink(clinic?: string, historyPage = 1) {
     const query = new URLSearchParams();
     if (province) query.set("province", province);
+    if (waitingPage > 1) query.set("page", String(waitingPage));
     if (clinic) query.set("clinic", clinic);
     if (historyPage > 1) query.set("history", String(historyPage));
     return `${path}${query.size ? `?${query}` : ""}#intro-messages`;
   }
 
   return (
-    <AppShell active="sales" title="مشتریان بالقوه" subtitle="روزی ۵۰ کلینیک تازه؛ هر کلینیکی که پیامک بگیرد به ستون پیامک‌گرفته‌ها می‌رود"
+    <AppShell active="sales" title="مشتریان بالقوه" subtitle="روزی تا ۵۰ پیامک معرفی؛ هر کلینیکی که پیامک بگیرد به ستون پیامک‌گرفته‌ها می‌رود"
       toolbar={<ProvincePicker action={path} value={province} options={provinceOptions} />}>
       <RefreshQueue />
       <nav className={styles.filters} aria-label="کارهای دیگر">
@@ -210,14 +227,21 @@ export default async function ProspectIntroductions({ searchParams }: {
         <div className={styles.columns}>
           <LeadColumn id="intro-waiting" title="مشتریان بالقوه"
             hint={[
-              `امروز ${number.format(sentToday)} پیامک از سقف ${number.format(DAILY_LIMIT)} پیامک روزانه رفته است.`,
+              `امروز ${number.format(sentToday)} پیامک از سقف ${number.format(DAILY_LIMIT)} پیامک روزانه رفته است${placesLeft ? ` و ${number.format(placesLeft)} تا مانده` : "؛ ارسال بعدی از فردا"}.`,
               "کلینیک‌هایی که دستی اضافه کرده‌اید اول می‌آیند، بعد استان‌هایی که مشتری بیشتری در آن‌ها داریم.",
-              laterCount ? `${number.format(laterCount)} کلینیک دیگر برای روزهای بعد در صف‌اند.` : "",
+              `${number.format(queue.length)} کلینیک هنوز پیامک نگرفته‌اند.`,
               noMobileCount ? `${number.format(noMobileCount)} کلینیک شمارهٔ موبایل ندارند و نشان داده نمی‌شوند.` : "",
             ].filter(Boolean).join(" ")}
-            empty={placesLeft === 0 ? "سقف ۵۰ پیامک امروز پر شده است. فردا فهرست تازه می‌آید."
-              : leads.length ? "کلینیک پیامک‌نگرفته‌ای نمانده است. مشتری بالقوهٔ تازه اضافه کنید." : "هنوز مشتری بالقوه‌ای ثبت نشده است."}
-            groups={waitingLeads} selectedId={selected?.id} link={messageLink} />
+            empty={leads.length ? "کلینیک پیامک‌نگرفته‌ای نمانده است. مشتری بالقوهٔ تازه اضافه کنید." : "هنوز مشتری بالقوه‌ای ثبت نشده است."}
+            groups={waitingLeads} selectedId={selected?.id} link={messageLink}>
+            {waitingPages > 1 && (
+              <nav className={styles.pager} aria-label="صفحه‌های مشتریان بالقوه">
+                {waitingPage > 1 ? <Link href={waitingPageLink(waitingPage - 1)} prefetch={false}>صفحهٔ قبل</Link> : <span />}
+                <span>صفحهٔ {number.format(waitingPage)} از {number.format(waitingPages)}</span>
+                {waitingPage < waitingPages ? <Link href={waitingPageLink(waitingPage + 1)} prefetch={false}>صفحهٔ بعد</Link> : <span />}
+              </nav>
+            )}
+          </LeadColumn>
           <LeadColumn id="intro-messaged" title="پیامک‌گرفته‌ها"
             hint={`${number.format(messagedLeads.length)} کلینیک پیامک معرفی گرفته‌اند؛ جدیدترین بالا. برای سابقه و ثبت نتیجه روی هر کدام بزنید.`}
             empty="هنوز به کلینیکی پیامک معرفی نرفته است."
@@ -243,7 +267,10 @@ export default async function ProspectIntroductions({ searchParams }: {
                 <Link href={`/customers/${selected.id}#followup-form`}>پرونده و ثبت نتیجه</Link>
                 {source && <a href={source} target="_blank" rel="noreferrer">منبع شماره</a>}
               </div>
-              {selected.mobile && selected.ready && (
+              {selected.ready && placesLeft === 0 && (
+                <p className={styles.hint}>سقف {number.format(DAILY_LIMIT)} پیامک معرفی امروز پر شده است. از فردا می‌توانید به این کلینیک پیامک بدهید.</p>
+              )}
+              {selected.mobile && selected.ready && placesLeft > 0 && (
                 <SingleSmsComposer key={selected.id} customerId={selected.id} customerName={selected.name}
                   phone={selected.mobile} source="prospect_intro" defaultText={defaultText} presets={presets} />
               )}
