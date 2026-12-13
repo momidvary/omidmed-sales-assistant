@@ -9,6 +9,7 @@ import { readHistory } from "@/lib/supabase/read-history";
 import { createClient } from "@/lib/supabase/server";
 
 import sales from "../sales.module.css";
+import AddProspectForm from "./add-prospect-form";
 import { INTRO_OFFERS, PAD_INTRO_SMS } from "./intro-copy";
 import styles from "./intro.module.css";
 import ProvincePicker from "./province-picker";
@@ -24,7 +25,7 @@ const date = new Intl.DateTimeFormat("fa-IR", { dateStyle: "medium", timeStyle: 
 
 type Prospect = {
   id: string; name: string; phone: string | null; city: string | null; province_resolved: string | null;
-  lead_source: string | null; lead_stage: string | null;
+  lead_source: string | null; lead_stage: string | null; customer_code: string | null;
 };
 type SmsStatus = { request_success: boolean; delivery_status: string | null };
 type Introduction = SmsStatus & { recipient: string; created_at: string };
@@ -104,7 +105,7 @@ export default async function ProspectIntroductions({ searchParams }: {
   const supabase = await createClient();
   const [customers, introductions, template, buyers] = await Promise.all([
     readHistory<Prospect>((from, to) => supabase.from("customers")
-      .select("id,name,phone,city,province_resolved,lead_source,lead_stage")
+      .select("id,name,phone,city,province_resolved,lead_source,lead_stage,customer_code")
       .eq("status", "prospect").is("archived_at", null)
       .order("created_at").order("id").range(from, to)),
     readHistory<Introduction>((from, to) => supabase.from("sms_messages")
@@ -148,8 +149,10 @@ export default async function ProspectIntroductions({ searchParams }: {
   const sentToday = introductions.rows.filter(row => tehranDateKey(new Date(row.created_at)) === today).length;
   const placesLeft = Math.max(0, DAILY_LIMIT - sentToday);
   const notMessaged = inProvince.filter(lead => !contacted(lead));
+  // Clinics the team typed in by hand come first, or they would wait behind the whole imported list.
+  const byHand = (lead: Lead) => Number(Boolean(lead.customer_code?.startsWith("MANUAL-")));
   const suggested = notMessaged.filter(lead => lead.ready)
-    .toSorted((a, b) => provinceRank(b.province_resolved ?? noProvince) - provinceRank(a.province_resolved ?? noProvince))
+    .toSorted((a, b) => byHand(b) - byHand(a) || provinceRank(b.province_resolved ?? noProvince) - provinceRank(a.province_resolved ?? noProvince))
     .slice(0, placesLeft);
   const suggestedIds = new Set(suggested.map(lead => lead.id));
   const waitingLeads = groupByProvince(suggested);
@@ -197,10 +200,10 @@ export default async function ProspectIntroductions({ searchParams }: {
       <RefreshQueue />
       <nav className={styles.filters} aria-label="کارهای دیگر">
         <Link href="/sales/intro/collect">جمع‌آوری خودکار از اینترنت</Link>
-        <Link href="/customers/new?type=prospect">افزودن یک مشتری بالقوه</Link>
         <Link href="/sales/intro/import">افزودن یکجای مشتری بالقوه</Link>
         <Link href="/sales">قیف فروش (مرحله‌های پیگیری)</Link>
       </nav>
+      <AddProspectForm />
       {failed ? (
         <p role="alert" className={sales.error}>فهرست کلینیک‌ها یا وضعیت ارسال خوانده نشد.</p>
       ) : (
@@ -208,7 +211,7 @@ export default async function ProspectIntroductions({ searchParams }: {
           <LeadColumn id="intro-waiting" title="مشتریان بالقوه"
             hint={[
               `امروز ${number.format(sentToday)} پیامک از سقف ${number.format(DAILY_LIMIT)} پیامک روزانه رفته است.`,
-              "استان‌هایی که مشتری بیشتری در آن‌ها داریم بالاترند.",
+              "کلینیک‌هایی که دستی اضافه کرده‌اید اول می‌آیند، بعد استان‌هایی که مشتری بیشتری در آن‌ها داریم.",
               laterCount ? `${number.format(laterCount)} کلینیک دیگر برای روزهای بعد در صف‌اند.` : "",
               noMobileCount ? `${number.format(noMobileCount)} کلینیک شمارهٔ موبایل ندارند و نشان داده نمی‌شوند.` : "",
             ].filter(Boolean).join(" ")}
