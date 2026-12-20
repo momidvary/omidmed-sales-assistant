@@ -5,7 +5,7 @@ import { createClient } from "@/lib/supabase/server";
 // Who is using the app. A team member (secretary) works in the owner's data;
 // the database enforces that through public.current_owner_id().
 
-export type TeamRole = "owner" | "secretary";
+export type TeamRole = "owner" | "secretary" | "packer";
 
 export type TeamContext = {
   role: TeamRole;
@@ -22,6 +22,9 @@ export const getTeamContext = cache(async (): Promise<TeamContext | null> => {
   const supabase = await createClient();
   const { data: auth } = await supabase.auth.getUser();
   if (!auth.user) return null;
+  if (auth.user.app_metadata?.workshop_only === true) {
+    return {role:"packer",userId:auth.user.id,ownerId:auth.user.id,displayName:"کارگاه"};
+  }
   const { data } = await supabase
     .from("team_members")
     .select("owner_id,role,display_name")
