@@ -1,3 +1,4 @@
+import { workshopAccess } from "@/lib/workshop/access";
 import Link from "next/link";
 
 import { getTeamContext, OWNER_ONLY_SECTIONS } from "@/lib/team";
@@ -54,6 +55,7 @@ const menuGroups: Array<{ title: string; items: MenuItem[] }> = [
     items: [
       { label: "کارهای امروز", icon: "home", href: "/", key: "home" },
       { label: "پیامک‌های امروز", icon: "check", href: "/sms/today", key: "sms-today" },
+      { label: "دفتر فاکتور فروش", icon: "check", href: "/workshop", key: "workshop" },
       { label: "مشتریان", icon: "users", href: "/customers", key: "customers" },
       { label: "پیگیری قیمت‌ها", icon: "quote", href: "/quotes", key: "quotes" },
     ],
@@ -95,10 +97,14 @@ export default async function AppShell({
 }) {
   const team = await getTeamContext();
   const isSecretary = team?.role === "secretary";
+  const book = team?.role === "owner" ? await workshopAccess() : null;
   const visibleGroups = menuGroups
     .map((group) => ({
       ...group,
-      items: isSecretary ? group.items.filter((item) => !OWNER_ONLY_SECTIONS.has(item.key)) : group.items,
+      items: group.items.filter((item) => {
+        if (item.key === "workshop") return book?.role === "owner";
+        return !isSecretary || !OWNER_ONLY_SECTIONS.has(item.key);
+      }),
     }))
     .filter((group) => group.items.length);
   const userName = isSecretary ? team?.displayName ?? "منشی" : "محمد امیدواری";

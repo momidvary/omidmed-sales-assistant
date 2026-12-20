@@ -56,6 +56,14 @@ export async function updateSession(request: NextRequest) {
     return NextResponse.redirect(url);
   }
 
+  // A dedicated workshop login has no team_members row or shared CRM access.
+  if (data?.claims?.app_metadata?.workshop_only === true &&
+      request.nextUrl.pathname !== "/auth/signout" && request.nextUrl.pathname !== "/workshop") {
+    const response = NextResponse.redirect(new URL("/workshop", request.url), 303);
+    for (const cookie of supabaseResponse.cookies.getAll()) response.cookies.set(cookie);
+    return response;
+  }
+
   if (isAuthenticated && isLoginPage) {
     const url = request.nextUrl.clone();
     url.pathname = "/";
