@@ -9,10 +9,13 @@ type RefreshResponse = {
   delivered?: number;
   undelivered?: number;
   pending?: number;
+  untracked?: number;
   error?: string;
 };
 
-export default function DeliveryStatusRefresh() {
+export default function DeliveryStatusRefresh({ introductions, messageId }: {
+  introductions?: boolean; messageId?: string;
+} = {}) {
   const router = useRouter();
   const [loading, setLoading] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
@@ -24,7 +27,9 @@ export default function DeliveryStatusRefresh() {
     setError(null);
 
     try {
-      const response = await fetch("/api/sms/refresh-status", {
+      const filter = messageId ? `?message=${encodeURIComponent(messageId)}`
+        : introductions ? "?source=prospect_intro" : "";
+      const response = await fetch("/api/sms/refresh-status" + filter, {
         method: "POST",
       });
       const data = (await response.json()) as RefreshResponse;
@@ -33,11 +38,12 @@ export default function DeliveryStatusRefresh() {
         throw new Error(data.error || "بررسی وضعیت تحویل انجام نشد.");
       }
 
-      setMessage(
-        data.checked
-          ? `بررسی ${data.checked} پیام: ${data.delivered ?? 0} تحویل‌شده، ${data.undelivered ?? 0} نرسیده و ${data.pending ?? 0} در انتظار.`
-          : "پیام پذیرفته‌شده‌ای برای بررسی باقی نمانده است.",
-      );
+      const digits = new Intl.NumberFormat("fa-IR");
+      const report = data.checked
+        ? `${digits.format(data.delivered ?? 0)} تحویل، ${digits.format(data.undelivered ?? 0)} نرسیده و ${digits.format(data.pending ?? 0)} در انتظار.`
+        : "پیام در انتظار با شناسهٔ معتبر پیدا نشد.";
+      setMessage(report + (data.untracked
+        ? ` ${digits.format(data.untracked)} مورد بدون شناسه در کل سابقه، فقط در پنل قابل بررسی است.` : ""));
       router.refresh();
     } catch (caught) {
       setError(
@@ -55,9 +61,9 @@ export default function DeliveryStatusRefresh() {
       style={{
         display: "grid",
         gap: 8,
-        marginTop: 14,
-        paddingTop: 14,
-        borderTop: "1px solid #e3ecea",
+        marginTop: messageId || introductions ? 4 : 14,
+        paddingTop: messageId || introductions ? 0 : 14,
+        borderTop: messageId || introductions ? "none" : "1px solid #e3ecea",
       }}
     >
       <button
@@ -67,7 +73,7 @@ export default function DeliveryStatusRefresh() {
         style={{
           border: 0,
           borderRadius: 10,
-          padding: "10px 14px",
+          padding: messageId ? "6px 9px" : "10px 14px",
           background: "#1b6f8f",
           color: "white",
           font: "inherit",
@@ -76,7 +82,8 @@ export default function DeliveryStatusRefresh() {
           opacity: loading ? 0.65 : 1,
         }}
       >
-        {loading ? "در حال بررسی..." : "بررسی تحویل واقعی پیامک‌ها"}
+        {loading ? "در حال بررسی..." : messageId ? "استعلام تحویل" :
+          introductions ? "بررسی تحویل همهٔ معرفی‌ها" : "بررسی تحویل واقعی پیامک‌ها"}
       </button>
 
       {message ? (

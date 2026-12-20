@@ -3,6 +3,7 @@
 import { useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import AiSmsSuggester from "./ai-sms-suggester";
+import DeliveryStatusRefresh from "./delivery-status-refresh";
 import SmsTextPresets, { type SmsTextPreset } from "./sms-text-presets";
 import styles from "./sms.module.css";
 
@@ -53,9 +54,11 @@ export default function SingleSmsComposer({
   const [manualMobile, setManualMobile] = useState(phone || "");
   const [scheduleFollowup, setScheduleFollowup] = useState(true);
   const [loading, setLoading] = useState(false);
+  const [unconfirmed, setUnconfirmed] = useState(false);
   const [message, setMessage] = useState<{
     type: "success" | "error";
     text: string;
+    messageId?: string;
   } | null>(null);
   const requestIdRef = useRef<string | null>(null);
 
@@ -91,6 +94,7 @@ export default function SingleSmsComposer({
         error?: string;
         success?: boolean;
         recId?: string;
+        messageId?: string;
         warning?: string;
         code?: string;
       };
@@ -99,19 +103,24 @@ export default function SingleSmsComposer({
         if (isIntroduction && (result.code === "PROVIDER_RESULT_UNKNOWN" || result.code === "PROSPECT_ALREADY_CONTACTED")) {
           router.refresh();
         }
-        if (result.code !== "PROVIDER_RESULT_UNKNOWN") requestIdRef.current = null;
-        throw new Error(result.error || "ارسال پیامک انجام نشد.");
+        if (result.code === "PROVIDER_RESULT_UNKNOWN") setUnconfirmed(true);
+        else requestIdRef.current = null;
+        throw new Error(result.error || (result.code === "PROVIDER_RESULT_UNKNOWN"
+          ? "نتیجهٔ ارسال نامشخص است. دوباره نفرستید." : "ارسال پیامک انجام نشد."));
       }
 
       requestIdRef.current = null;
 
       setMessage({
         type: "success",
+        messageId: result.recId ? result.messageId : undefined,
         text:
           result.warning ||
-          `پیامک ارسال شد${result.recId ? `؛ شناسه ${result.recId}` : ""}.`,
+          (result.recId
+            ? `ملی پیامک درخواست را با شناسهٔ ${result.recId} پذیرفت. تحویل به گوشی هنوز تأیید نشده است.`
+            : "شناسهٔ پیگیری نداریم. تحویل نامشخص است. دوباره نفرستید."),
       });
-      if (isIntroduction) router.refresh();
+      if (isIntroduction || source === "manual") router.refresh();
     } catch (error) {
       setMessage({
         type: "error",
@@ -182,7 +191,10 @@ export default function SingleSmsComposer({
           </div>
 
           {isIntroduction ? (
-            <p className={styles.counter}>عبارت «لغو۱۱» خودکار به آخر پیامک اضافه می‌شود.</p>
+            <p className={styles.counter}>
+              عبارت «لغو۱۱» خودکار به آخر پیامک اضافه می‌شود. در صورت مسدود بودن پیامک تبلیغاتی، پیام به گوشی نمی‌رسد.
+              {/(https?:\/\/|www\.|wa\.me\/)/i.test(text) && " بعضی خطوط، متن دارای لینک را نمی‌پذیرند."}
+            </p>
           ) : customerId ? (
             <label className={styles.checkbox}>
               <input
@@ -201,13 +213,14 @@ export default function SingleSmsComposer({
               }
             >
               {message.text}
+              {!isIntroduction && message.messageId && <DeliveryStatusRefresh messageId={message.messageId} />}
             </div>
           ) : null}
 
           <button
             className={styles.sendButton}
             type="button"
-            disabled={loading || (isIntroduction && message?.type === "success")}
+            disabled={loading || unconfirmed || (isIntroduction && message?.type === "success")}
             onClick={send}
           >
             {loading ? "در حال ارسال..." : "تأیید و ارسال پیامک"}

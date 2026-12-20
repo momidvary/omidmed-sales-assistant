@@ -5,13 +5,15 @@ import { addTehranDaysAtTen } from "@/lib/campaigns/constants";
 
 // One provider call plus follow-up bookkeeping.
 export const runtime = "nodejs";
-export const maxDuration = 30;
+export const maxDuration = 60;
 import {
   meliPayamakConfigError,
   normalizeIranMobile,
   normalizeSender,
   ensureSingleSmsOptOut,
   sendSimpleSms,
+  sendTrackedSms,
+  hasPanelCredentials,
   SmsProviderError,
 } from "@/lib/sms/melipayamak";
 
@@ -141,7 +143,10 @@ export async function POST(request: Request) {
     if (block) return NextResponse.json({ error: block.error }, { status: block.status });
   }
 
-  const configError = meliPayamakConfigError();
+  const track = isIntroduction || source === "manual" ||
+    (source === "customer" && body.fromDailyList !== true);
+  const usePanel = track && hasPanelCredentials();
+  const configError = meliPayamakConfigError(usePanel);
 
   if (configError) {
     return NextResponse.json(
@@ -163,7 +168,7 @@ export async function POST(request: Request) {
       campaign_member_id: campaignMemberId,
       opportunity_id: opportunityId,
       source,
-      mode: "multiple",
+      mode: usePanel ? "simple" : "multiple",
       sender,
       recipient: mobile,
       message_text: text,
@@ -183,6 +188,7 @@ export async function POST(request: Request) {
       return NextResponse.json(
         {
           success: existing.request_success,
+          messageId: existing.id,
           duplicate: true,
           recId: existing.provider_rec_id,
           status: existing.delivery_status,
@@ -206,12 +212,11 @@ export async function POST(request: Request) {
     );
   }
 
-  let providerResult: Awaited<
-    ReturnType<typeof sendSimpleSms>
-  >;
+  const send = track ? sendTrackedSms : sendSimpleSms;
+  let providerResult: Awaited<ReturnType<typeof send>>;
 
   try {
-    providerResult = await sendSimpleSms({
+    providerResult = await send({
       sender,
       to: mobile,
       text,
@@ -238,7 +243,7 @@ export async function POST(request: Request) {
         success: false,
         code: ambiguous ? "PROVIDER_RESULT_UNKNOWN" : "PROVIDER_REJECTED",
         error: ambiguous
-          ? "نتیجه ارسال مشخص نشد؛ برای جلوگیری از پیام تکراری دوباره ارسال نکنید."
+          ? "شناسهٔ معتبر دریافت نشد. نتیجه را در پنل ملی پیامک بررسی کنید و دوباره نفرستید."
           : `سرویس پیامک درخواست را نپذیرفت${providerReason ? `: ${providerReason}` : "."}`,
       },
       { status: ambiguous ? 504 : 502 },
@@ -295,6 +300,7 @@ export async function POST(request: Request) {
   return NextResponse.json(
     {
       success: providerResult.success,
+      messageId: pending.id,
       recId: providerResult.recId,
       status: providerResult.status,
       error: providerResult.success
