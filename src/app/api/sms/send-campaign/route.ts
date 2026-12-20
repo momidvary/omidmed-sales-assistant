@@ -338,6 +338,9 @@ export async function POST(request: Request) {
         to: chunk.map((target) => target.mobile),
         text: chunk.map((target) => target.text),
       });
+      if (providerResults.some(result => result.success && !result.recId)) {
+        throw new SmsProviderError("شناسه‌های پیگیری از کنسول دریافت نشدند.", true);
+      }
       const recordedAt = new Date().toISOString();
       const updates = await Promise.all(
         providerResults.map(async (providerResult, resultIndex) => {

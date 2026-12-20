@@ -1,7 +1,8 @@
 import crypto from "node:crypto";
 
 import { createClient as createAdminClient } from "@supabase/supabase-js";
-import { NextRequest, NextResponse } from "next/server";
+import { after, NextRequest, NextResponse } from "next/server";
+import { pollRecentReceipts } from "@/lib/sms/poll";
 
 import { sendAutoOrderSms } from "@/lib/sms/auto-order";
 
@@ -230,6 +231,13 @@ export async function POST(request: NextRequest) {
     // sync the agent is waiting on.
     let autoOrderSms = null;
     if (payload.batchType === "finish") {
+      after(async () => {
+        try {
+          await pollRecentReceipts(admin, ownerId, 12000);
+        } catch {
+          console.error("SMS receipt check failed");
+        }
+      });
       try {
         autoOrderSms = await sendAutoOrderSms(admin, ownerId);
       } catch (smsError) {

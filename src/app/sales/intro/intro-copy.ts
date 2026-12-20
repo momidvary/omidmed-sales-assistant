@@ -1,6 +1,6 @@
 export const INTRO_SMS_LIMIT = 1500;
 
-const whatsapp = "https://wa.me/989022594880";
+const whatsapp = "۰۹۰۲۲۵۹۴۸۸۰";
 
 export const PAD_INTRO_SMS = [
   "پد چینی یک‌رو چرم جفتی ۳۸ هزار تومان",

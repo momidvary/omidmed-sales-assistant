@@ -1,11 +1,12 @@
 import { NextResponse } from "next/server";
 
 import { createClient } from "@/lib/supabase/server";
-import { checkMeliPayamakDelivery, checkSingleDelivery } from "@/lib/sms/melipayamak-delivery";
+import { checkSingleDelivery } from "@/lib/sms/melipayamak-delivery";
 import { validReceipt } from "@/lib/sms/receipt";
+import { pollRecentReceipts } from "@/lib/sms/poll";
+import { getTeamContext } from "@/lib/team";
 
-// Polls the provider in batches of 100 over every pending message, so the
-// work grows with history and needs an explicit ceiling.
+// Bound work per click and use direct receipt checks even when the console token is stale.
 export const runtime = "nodejs";
 export const maxDuration = 60;
 
@@ -26,9 +27,31 @@ export async function POST(request: Request) {
   }
 
   const query = new URL(request.url).searchParams;
+  if (query.get("recent") === "1") {
+    const team = await getTeamContext();
+    if (!team || team.role === "packer")
+      return NextResponse.json({ error: "دسترسی ندارید." }, { status: 403 });
+    try {
+      return NextResponse.json({
+        success: true,
+        ...(await pollRecentReceipts(supabase, team.ownerId)),
+      });
+    } catch {
+      return NextResponse.json(
+        { error: "بررسی خودکار گزارش کامل نشد." },
+        { status: 503 },
+      );
+    }
+  }
   const message = query.get("message");
-  if (message !== null && !/^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i.test(message)) {
-    return NextResponse.json({ error: "شناسهٔ پیام معتبر نیست." }, { status: 400 });
+  if (
+    message !== null &&
+    !/^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i.test(message)
+  ) {
+    return NextResponse.json(
+      { error: "شناسهٔ پیام معتبر نیست." },
+      { status: 400 },
+    );
   }
   const rows: MessageRow[] = [];
   let untracked = 0;
@@ -39,9 +62,11 @@ export async function POST(request: Request) {
       .select("id,provider_rec_id,request_success")
       .in("delivery_status", ["accepted", "unknown"]);
     if (message) pending.eq("id", message);
-    if (query.get("source") === "prospect_intro") pending.eq("source", "prospect_intro");
+    if (query.get("source") === "prospect_intro")
+      pending.eq("source", "prospect_intro");
     const { data, error } = await pending
-      .order("created_at", { ascending: true })
+      .order("delivery_checked_at", { ascending: true, nullsFirst: true })
+      .order("created_at", { ascending: false })
       .order("id")
       .range(offset, offset + pageSize - 1);
 
@@ -54,7 +79,8 @@ export async function POST(request: Request) {
     const page = data ?? [];
     for (const row of page) {
       if (!validReceipt(row.provider_rec_id)) untracked++;
-      else if (row.request_success) rows.push({ id: row.id, provider_rec_id: row.provider_rec_id });
+      else if (row.request_success)
+        rows.push({ id: row.id, provider_rec_id: row.provider_rec_id });
     }
     if (page.length < pageSize) break;
   }
@@ -70,35 +96,42 @@ export async function POST(request: Request) {
     });
   }
 
-  const statuses: Awaited<ReturnType<typeof checkMeliPayamakDelivery>> = [];
-
-  try {
-    if (message || rows.length === 1) {
-      statuses.push(await checkSingleDelivery(rows[0].provider_rec_id));
-    } else {
-      for (let index = 0; index < rows.length; index += 100) {
-        statuses.push(
-          ...(await checkMeliPayamakDelivery(
-            rows.slice(index, index + 100).map((row) => row.provider_rec_id),
-          )),
-        );
-      }
+  const statuses: Awaited<ReturnType<typeof checkSingleDelivery>>[] = [];
+  const start = Date.now();
+  let errors = 0;
+  let attempted = 0;
+  for (
+    let i = 0;
+    i < Math.min(rows.length, 48) && Date.now() - start < 32000;
+    i += 4
+  ) {
+    const batch = rows.slice(i, i + 4);
+    attempted += batch.length;
+    const checks = await Promise.allSettled(
+      batch.map((r) =>
+        checkSingleDelivery(r.provider_rec_id, message ? 12000 : 5500),
+      ),
+    );
+    for (const result of checks) {
+      if (result.status === "fulfilled") statuses.push(result.value);
+      else errors++;
     }
-  } catch (error) {
-    const reason = error instanceof Error && /^[آ-ی]/.test(error.message) ? error.message.slice(0, 200) : "";
+    if (errors >= 4 && !statuses.length) break;
+  }
+  if (!statuses.length) {
     return NextResponse.json(
       {
-        error: `بررسی وضعیت تحویل انجام نشد${reason ? `: ${reason}` : "."}`,
-        code: "SMS-STATUS-PROVIDER",
+        error:
+          "گزارش معتبری دریافت نشد. وضعیت‌ها حفظ شدند. بعداً استعلام بگیرید.",
       },
       { status: 502 },
     );
   }
-
+  const remaining = rows.length - attempted;
   const statusMap = new Map(statuses.map((status) => [status.recId, status]));
   const updateErrors: string[] = [];
 
-  for (let index = 0; index < rows.length; index += 10) {
+  for (let index = 0; index < attempted; index += 10) {
     const chunk = rows.slice(index, index + 10);
     const results = await Promise.all(
       chunk.map(async (row) => {
@@ -113,11 +146,10 @@ export async function POST(request: Request) {
           .from("sms_messages")
           .update({
             delivery_status: status.deliveryStatus,
+            delivery_checked_at: new Date().toISOString(),
             provider_status: providerStatus,
             error_message:
-              status.deliveryStatus === "undelivered"
-                ? providerStatus
-                : null,
+              status.deliveryStatus === "undelivered" ? providerStatus : null,
           })
           .eq("id", row.id)
           .eq("provider_rec_id", row.provider_rec_id)
@@ -152,6 +184,8 @@ export async function POST(request: Request) {
   return NextResponse.json({
     success: true,
     checked: statuses.length,
+    errors,
+    remaining,
     untracked,
     delivered,
     undelivered,

@@ -1,0 +1,249 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {
+  retryAllowed,
+  newerContactIds,
+  hasLink,
+  withoutLinks,
+  failureHint,
+  type DeliveryRow,
+} from "../src/lib/sms/follow-up";
+import { INTRO_OFFERS } from "../src/app/sales/intro/intro-copy";
+import { pollRecentReceipts } from "../src/lib/sms/poll";
+import type { SupabaseClient } from "@supabase/supabase-js";
+
+const day = 86400000;
+const now = Date.parse("2026-12-20T08:00:00Z");
+const base: DeliveryRow = {
+  source: "prospect_intro",
+  customer_id: "a",
+  recipient: "09120000000",
+  id: "original",
+  mode: "simple",
+  created_at: new Date(now - day).toISOString(),
+  provider_rec_id: "1234567890123456789",
+  retry_of: null,
+  request_success: true,
+  delivery_status: "undelivered",
+  provider_status: "نرسیده به گوشی (کد 2)",
+};
+
+test("only recent definitive, correctable failures can be reviewed for a second send", () => {
+  assert.equal(retryAllowed(base, now), true);
+  assert.equal(
+    retryAllowed(
+      { ...base, provider_status: "نرسیده به مخابرات (کد 16)" },
+      now,
+    ),
+    true,
+  );
+  for (const patch of [
+    { delivery_status: "accepted" },
+    { delivery_status: "unknown" },
+    { delivery_status: "delivered" },
+    { provider_rec_id: null },
+    { provider_status: "نامشخص" },
+    { provider_status: "مسدود (کد 35)" },
+    { mode: "pattern" },
+    { retry_of: "earlier" },
+    { source: "campaign" },
+    { source: "accounting" },
+    { created_at: new Date(now - 8 * day).toISOString() },
+  ])
+    assert.equal(retryAllowed({ ...base, ...patch }, now), false);
+  const rejected = {
+    ...base,
+    delivery_status: "rejected",
+    provider_rec_id: null,
+    request_success: false,
+  };
+  assert.ok(
+    retryAllowed({ ...rejected, provider_status: "لینک رد شد (کد 14)" }, now),
+  );
+  assert.equal(
+    retryAllowed({ ...rejected, provider_status: "خطا (کد 35)" }, now),
+    false,
+  );
+  assert.match(
+    failureHint({ ...rejected, provider_status: "خطا (کد 35)" }),
+    /مسدود/,
+  );
+});
+
+test("later contact blocks stale retries across both contact ID and normalized numbers", () => {
+  const latest = {
+    ...base,
+    id: "new",
+    delivery_status: "unknown",
+    created_at: new Date(now).toISOString(),
+  };
+  assert.ok(
+    newerContactIds([
+      base,
+      { ...latest, customer_id: "b", recipient: "+98 912 000 0000" },
+    ]).has("original"),
+  );
+  assert.ok(
+    newerContactIds([base, { ...latest, recipient: "09120000001" }]).has(
+      "original",
+    ),
+  );
+  assert.ok(
+    !newerContactIds([
+      base,
+      { ...latest, customer_id: "b", recipient: "09120000001" },
+    ]).has("original"),
+  );
+});
+
+test("default introductions keep the WhatsApp contact without a URL", () => {
+  for (const offer of INTRO_OFFERS) {
+    assert.equal(hasLink(offer.text), false);
+    assert.ok(offer.text.includes("۰۹۰۲۲۵۹۴۸۸۰"));
+  }
+  assert.equal(
+    withoutLinks("تماس https://wa.me/989120000000\nexample.ir"),
+    "تماس 09120000000",
+  );
+});
+
+test("poll asks for delivery only and isolates an invalid or unavailable report", async (t) => {
+  const rows = [
+    "1234567890123456789",
+    "2234567890123456789",
+    null,
+    "3234567890123456789",
+  ].map((id, i) => ({ id: String(i), provider_rec_id: id }));
+  const writes: Record<string, unknown>[] = [];
+  const owners: string[] = [];
+  const db = {
+    from(table: string) {
+      assert.equal(table, "sms_messages");
+      let values: Record<string, unknown> | undefined;
+      let selected = rows;
+      const chain = {
+        select() {
+          return chain;
+        },
+        gte() {
+          return chain;
+        },
+        lte() {
+          return chain;
+        },
+        or() {
+          return chain;
+        },
+        eq(k: string, v: string) {
+          if (k === "owner_id") owners.push(v);
+          return chain;
+        },
+        not() {
+          return chain;
+        },
+        order() {
+          return chain;
+        },
+        limit() {
+          return chain;
+        },
+        in(k: string, ids: string[]) {
+          if (k === "id") selected = rows.filter((r) => ids.includes(r.id));
+          return chain;
+        },
+        update(v: Record<string, unknown>) {
+          values = v;
+          return chain;
+        },
+        then(done: (r: { data: typeof rows }) => void) {
+          if (values) writes.push(values);
+          done({ data: selected });
+        },
+      };
+      return chain;
+    },
+  } as unknown as SupabaseClient;
+  const fn = t.mock.method(
+    globalThis,
+    "fetch",
+    async (url: string, init: RequestInit) => {
+      assert.match(url, /\/GetDeliveries2$/);
+      const id = JSON.parse(String(init.body)).recID;
+      if (id.startsWith("3")) throw new Error("Offline");
+      return Response.json({ RetStatus: 1, Value: id[0] });
+    },
+  );
+  const result = await pollRecentReceipts(db, "fixture");
+  assert.deepEqual(result, {
+    checked: 2,
+    delivered: 1,
+    undelivered: 1,
+    pending: 0,
+    errors: 1,
+  });
+  assert.equal(fn.mock.callCount(), 3);
+  assert.equal(writes.length, 3);
+  assert.equal(owners.length, 4);
+  assert.ok(owners.every((v) => v === "fixture"));
+  assert.ok(
+    writes.some(
+      (v) =>
+        v.delivery_status === "undelivered" &&
+        String(v.provider_status).includes("(کد 2)"),
+    ),
+  );
+});
+
+import { compareOutbox, inspectPanel } from "../src/lib/sms/panel-report";
+const request = {
+  recipient: "09120000000",
+  message_text: "سلام\nلغو11",
+  created_at: "2026-12-20T05:55:00Z",
+  source: "prospect_intro",
+};
+const report = {
+  Receiver: "989120000000",
+  Body: "سلام لغو11",
+  Sender: "50002",
+  SendDate: "2026-12-20T09:25:00",
+};
+test("outbox reconciliation is bound to the exact sender, text, recipient and time and cannot imply delivery", () => {
+  assert.equal(compareOutbox([request], [report], "50002").introMatches, 1);
+  assert.equal(compareOutbox([request], [report], "50003").matched, 0);
+  assert.equal(compareOutbox([request], [report, report], "50002").matched, 0);
+  assert.equal(compareOutbox([request, request], [report], "50002").matched, 0);
+  assert.equal(
+    compareOutbox(
+      [request],
+      [{ ...report, SendDate: "2026-12-20T10:25:00" }],
+      "50002",
+    ).matched,
+    0,
+  );
+});
+test("panel check only calls read methods, never returns keys, raw reports or credit", async (t) => {
+  const old = { ...process.env };
+  t.after(() => {
+    process.env = old;
+  });
+  process.env.MELIPAYAMAK_USERNAME = "fixture";
+  process.env.MELIPAYAMAK_PANEL_API_KEY = "test-private";
+  process.env.MELIPAYAMAK_SENDER = "50002";
+  const urls: string[] = [];
+  t.mock.method(globalThis, "fetch", async (url: string, init: RequestInit) => {
+    urls.push(url.split("/").pop()!);
+    if (url.endsWith("GetCredit"))
+      return Response.json({ RetStatus: 1, Value: "92111" });
+    const form = new URLSearchParams(String(init.body));
+    assert.equal(form.get("location"), "2");
+    assert.equal(form.get("from"), "50002");
+    return Response.json({ RetStatus: 1, Data: [report] });
+  });
+  const result = await inspectPanel([request]);
+  assert.ok(result.report);
+  assert.deepEqual(urls, ["GetCredit", "GetMessages"]);
+  assert.doesNotMatch(
+    JSON.stringify(result),
+    /test-private|92111|09120000000|سلام/,
+  );
+});

@@ -29,6 +29,7 @@ case "${1:-fresh}" in
     $PSQL -d migtest_fresh -f "$HERE/prospect_intro_queue.sql" >/dev/null
     $PSQL -d migtest_fresh -f "$HERE/customer_provinces.sql" >/dev/null
     $PSQL -d migtest_fresh -f "$HERE/workshop.sql" >/dev/null
+    $PSQL -d migtest_fresh -f "$HERE/sms_retry.sql" >/dev/null
     echo "FRESH_OK"
     ;;
   upgrade)

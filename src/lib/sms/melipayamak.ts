@@ -416,18 +416,19 @@ async function sendPatternViaPanel(
   const raw = await response.text();
   let json: ProviderJson = {};
   try {
-    json = raw ? (JSON.parse(raw) as ProviderJson) : {};
+    json = raw ? parseProviderJson(raw) : {};
   } catch {
     json = {};
   }
   if (!response.ok) {
-    throw new SmsProviderError(`خطای ارتباط با وب‌سرویس پنل ملی پیامک؛ کد HTTP ${response.status}`);
+    throw new SmsProviderError(`خطای ارتباط با وب‌سرویس پنل ملی پیامک، کد HTTP ${response.status}`, response.status >= 500 || response.status === 408);
   }
 
   const value = json.Value == null ? null : String(json.Value).trim();
   const statusText = String(json.StrRetStatus ?? "").trim();
-  const recId = isRealRecId(value) ? value : null;
+  const recId = validReceipt(value) ? value : null;
   const success = Number(json.RetStatus) === 1 && Boolean(recId);
+  if (!success && !/^-?\d{1,3}$/.test(value ?? "")) throw new SmsProviderError("شناسهٔ معتبر دریافت نشد.",true);
   return {
     success,
     recId,
@@ -454,9 +455,12 @@ export async function sendPatternSms(input: {
   const [rawRecId = null] = collectRecIds(response).map((value) =>
     value == null || value === "" ? null : String(value),
   );
-  const recId = isRealRecId(rawRecId) ? rawRecId : null;
+  const recId = validReceipt(rawRecId) ? rawRecId : null;
   const status = providerStatus(response);
-  const success = Boolean(recId) || (!rawRecId && isSuccessStatus(status));
+  if (!recId && !/^-?\d{1,3}$/.test(rawRecId ?? "") && !/ناموفق|رد شد|نپذیرفت|failed/i.test(status)) {
+    throw new SmsProviderError("شناسهٔ معتبر دریافت نشد.",true);
+  }
+  const success = Boolean(recId);
 
   return {
     success,
