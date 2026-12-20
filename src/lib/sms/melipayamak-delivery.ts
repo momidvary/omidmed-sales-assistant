@@ -41,13 +41,13 @@ export function classifyDelivery(label: string, code: string | null = null) {
 
 // GetDeliveries2 takes a single recID. The caller obtains it from a
 // team-scoped saved message, never from an arbitrary number in the request.
-export async function checkSingleDelivery(recId: string) {
+export async function checkSingleDelivery(recId: string, timeoutMs = 12000) {
   if (!validReceipt(recId)) throw new Error("شناسهٔ پیگیری معتبر نیست.");
   const response = await fetch("https://rest.payamak-panel.com/api/SendSMS/GetDeliveries2", {
     method: "POST",
     headers: { "Content-Type": "application/json", Accept: "application/json" },
     body: JSON.stringify({ recID: recId }),
-    signal: AbortSignal.timeout(12_000),
+    signal: AbortSignal.timeout(timeoutMs),
     cache: "no-store",
     redirect: "error",
   });

@@ -1,271 +1,337 @@
+import { getTeamContext } from "@/lib/team";
+import PanelCheck from "./panel-check";
 import Link from "next/link";
 import AppShell from "@/components/app-shell";
-import { createClient } from "@/lib/supabase/server";
-import SmsCenter from "./sms-center";
-import { deliveryLabel, receiptState } from "@/lib/sms/receipt";
+import AutoReceipts from "@/components/sms/auto-receipts";
 import DeliveryStatusRefresh from "@/components/sms/delivery-status-refresh";
+import { createClient } from "@/lib/supabase/server";
+import { readHistory } from "@/lib/supabase/read-history";
+import { deliveryLabel, receiptState, receiptCounts } from "@/lib/sms/receipt";
+import {
+  failureHint,
+  newerContactIds,
+  retryAllowed,
+  type DeliveryRow,
+} from "@/lib/sms/follow-up";
+import { normalizeIranMobile } from "@/lib/sms/melipayamak";
+import { tehranDateKey } from "@/lib/finance/metrics";
+import SmsCenter from "./sms-center";
+import Retry from "./retry";
 import styles from "./sms.module.css";
 
-const numberFormatter = new Intl.NumberFormat("fa-IR");
-
-type SmsLogRow = {
-  id: string;
-  customer_id: string | null;
-  source: string | null;
-  mode: string | null;
-  recipient: string;
-  message_text: string;
-  provider_rec_id: string | null;
-  request_success: boolean;
-  provider_status: string | null;
-  delivery_status: string | null;
-  sent_at: string | null;
-  created_at: string;
+const fa = new Intl.NumberFormat("fa-IR");
+const time = new Intl.DateTimeFormat("fa-IR", {
+  dateStyle: "medium",
+  timeStyle: "short",
+  timeZone: "Asia/Tehran",
+});
+const sources: Record<string, string> = {
+  customer: "پروندهٔ مشتری",
+  manual: "دستی",
+  prospect_intro: "معرفی",
+  quote: "قیمت",
+  accounting: "حسابداری",
+  campaign: "کمپین",
 };
-
-type CustomerNameRow = {
-  id: string;
-  name: string;
-};
-
-function formatDateTime(value: string | null) {
-  if (!value) {
-    return "—";
-  }
-
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) {
-    return "—";
-  }
-
-  return new Intl.DateTimeFormat("fa-IR", {
-    dateStyle: "medium",
-    timeStyle: "short",
-    timeZone: "Asia/Tehran",
-  }).format(date);
-}
-
-function smsStatus(row: SmsLogRow) {
-  const state = receiptState(row);
-  return { label: deliveryLabel(row), failed: state === "undelivered" || state === "rejected" };
-}
-
-const SMS_PAGE_SIZE = 60;
+type Params = { page?: string; range?: string; view?: string; scope?: string };
+const pageSize = 30;
+const fields =
+  "id,customer_id,source,mode,recipient,provider_rec_id,request_success,provider_status,delivery_status,created_at,retry_of";
 
 export default async function SmsPage({
   searchParams,
 }: {
-  searchParams: Promise<{ page?: string }>;
+  searchParams: Promise<Params>;
 }) {
-  const supabase = await createClient();
   const params = await searchParams;
-  const page = Math.max(1, Number.parseInt(params.page ?? "1", 10) || 1);
-  const from = (page - 1) * SMS_PAGE_SIZE;
-
-  // Paged with an exact count. Previously this read the 60 newest messages and
-  // rendered rows.length as "ارسال‌های اخیر", so once history passed 60 the page
-  // reported 60 for ever and older messages were unreachable.
-  const {
-    data: logs,
-    error,
-    count,
-  } = await supabase
-    .from("sms_messages")
-    .select(
-      "id,customer_id,source,mode,recipient,message_text,provider_rec_id,request_success,provider_status,delivery_status,sent_at,created_at",
-      { count: "exact" },
-    )
-    .order("created_at", { ascending: false })
-    .range(from, from + SMS_PAGE_SIZE - 1);
-
-  const rows = (logs ?? []) as SmsLogRow[];
-  const totalMessages = count ?? rows.length;
-  const totalPages = Math.max(1, Math.ceil(totalMessages / SMS_PAGE_SIZE));
-
-  const customerIds = Array.from(
-    new Set(
-      rows
-        .map((row) => row.customer_id)
-        .filter((customerId): customerId is string => Boolean(customerId)),
-    ),
+  const supabase = await createClient();
+  const team = await getTeamContext();
+  const range =
+    params.range === "today" || params.range === "week" ? params.range : "all";
+  const scope = params.scope === "intro" ? "intro" : "all";
+  const now = new Date().getTime();
+  const day = tehranDateKey(new Date(now));
+  const since =
+    range === "today"
+      ? day + "T00:00:00+03:30"
+      : range === "week"
+        ? new Date(now - 7 * 86400000).toISOString()
+        : null;
+  const result = await readHistory<DeliveryRow>((from, to) => {
+    const q = supabase.from("sms_messages").select(fields);
+    if (since) q.gte("created_at", since);
+    return q
+      .order("created_at", { ascending: false })
+      .order("id")
+      .range(from, to);
+  });
+  const all =
+    scope === "intro"
+      ? result.rows.filter((row) => row.source === "prospect_intro")
+      : result.rows;
+  const newer = newerContactIds(result.rows);
+  const counts = receiptCounts(all);
+  const tabs = [
+    ["all", "همه", all.length],
+    ["failed", "نرسیده و ردشده", counts.undelivered + counts.rejected],
+    ["unknown", "نامشخص", counts.unknown],
+    ["pending", "در انتظار", counts.pending],
+    ["delivered", "تحویل به گوشی", counts.delivered],
+  ] as const;
+  const view = tabs.find(([v]) => v === params.view)?.[0] ?? "all";
+  const filtered = all.filter((row) => {
+    const state = receiptState(row);
+    return (
+      view === "all" ||
+      (view === "failed"
+        ? state === "undelivered" || state === "rejected"
+        : state === view)
+    );
+  });
+  const pages = Math.max(1, Math.ceil(filtered.length / pageSize));
+  const page = Math.min(
+    pages,
+    Math.max(1, Number.parseInt(params.page ?? "1", 10) || 1),
   );
-
-  const { data: customerRows } = customerIds.length
-    ? await supabase.from("customers").select("id,name").in("id", customerIds)
-    : { data: [] as CustomerNameRow[] };
-
-  const customers = (customerRows ?? []) as CustomerNameRow[];
-  const customerMap = new Map(
-    customers.map((customer) => [customer.id, customer.name]),
+  const rows = filtered.slice((page - 1) * pageSize, page * pageSize);
+  const ids = [
+    ...new Set(rows.flatMap((r) => (r.customer_id ? [r.customer_id] : []))),
+  ];
+  const [customers, texts] = await Promise.all([
+    ids.length
+      ? supabase
+          .from("customers")
+          .select("id,name,phone,archived_at,status,lead_stage")
+          .in("id", ids)
+      : { data: [], error: null },
+    rows.length
+      ? supabase
+          .from("sms_messages")
+          .select("id,message_text")
+          .in(
+            "id",
+            rows.map((r) => r.id),
+          )
+      : { data: [], error: null },
+  ]);
+  const names = new Map((customers.data ?? []).map((c) => [c.id, c]));
+  const messages = new Map(
+    (texts.data ?? []).map((t) => [t.id, t.message_text]),
   );
-
-  const configured = Boolean(
-    process.env.MELIPAYAMAK_API_TOKEN?.trim() &&
-    process.env.MELIPAYAMAK_SENDER?.trim(),
-  );
-
-  const deliveredCount = rows.filter(
-    (row) => row.delivery_status === "delivered",
-  ).length;
-  const failedCount = rows.filter(
-    (row) => smsStatus(row).failed,
-  ).length;
-
+  const error = result.error || customers.error || texts.error;
+  const href = (changes: Params) =>
+    "/sms?" +
+    new URLSearchParams({ range, scope, view, ...changes }).toString();
   return (
     <AppShell
       active="sms"
       title="مرکز پیامک"
-      subtitle="ارسال تکی، کمپین شخصی‌سازی‌شده و بررسی تحویل واقعی پیامک‌های ملی پیامک"
+      subtitle="گزارش تحویل به گوشی و پیگیری ارسال‌های ناموفق"
     >
+      <AutoReceipts />
       <section className={styles.hero}>
         <div>
-          <span>اتصال ملی پیامک</span>
-          <h2>
-            {configured ? "اتصال آماده ارسال است" : "تنظیمات پیامک کامل نیست"}
-          </h2>
+          <span>ملی پیامک</span>
+          <h2>گزارش تحویل</h2>
           <p>
-            توکن فقط در سرور نگهداری می‌شود و در مرورگر یا GitHub نمایش داده
-            نمی‌شود.
+            گزارش پیام‌های شناسه‌دارِ ۷ روز اخیر از ۱۰ دقیقه بعد از ثبت بررسی
+            می‌شود. هیچ پیامکی خودکار تکرار نمی‌شود.
           </p>
         </div>
-
-        <b className={configured ? styles.ready : styles.notReady}>
-          {configured ? "آماده" : "نیازمند تنظیم"}
-        </b>
+        <Link className={styles.ready} href="/sales/intro">
+          مشتریان بالقوه
+        </Link>
       </section>
-
-      <section className={styles.metrics}>
-        <article>
-          <span>کل درخواست‌ها</span>
-          <strong>{numberFormatter.format(totalMessages)}</strong>
-        </article>
-        <article>
-          <span>تحویل به گوشی در این صفحه</span>
-          <strong>{numberFormatter.format(deliveredCount)}</strong>
-        </article>
-        <article>
-          <span>نرسیده یا ردشده در این صفحه</span>
-          <strong>{numberFormatter.format(failedCount)}</strong>
-        </article>
-      </section>
-
-      <section className={styles.layout}>
-        <article className={styles.sendCard}>
-          <h3>ارسال تکی یا تست اتصال</h3>
-          <p>
-            شماره و متن را وارد کن؛ ارسال واقعی فقط بعد از فشردن دکمه تأیید
-            انجام می‌شود.
-          </p>
-          <SmsCenter />
-        </article>
-
-        <article className={styles.helpCard}>
-          <h3>روش‌های فعال برنامه</h3>
-          <div>
-            <b>پرونده مشتری</b>
-            <span>پیام پیگیری، تسویه یا آماده‌شدن سفارش</span>
-          </div>
-          <div>
-            <b>کمپین فروش</b>
-            <span>ارسال متن متفاوت و شخصی‌سازی‌شده برای هر مشتری</span>
-          </div>
-          <div>
-            <b>قیمت‌های باز</b>
-            <span>پیگیری مشتریانی که قیمت گرفته‌اند اما سفارش نداده‌اند</span>
-          </div>
-        </article>
-      </section>
-
-      <section className={styles.history}>
-        <header>
-          <h3>سابقه پیامک‌ها</h3>
-          <span>صفحهٔ {numberFormatter.format(page)} از {numberFormatter.format(totalPages)}</span>
-        </header>
-
-        {error ? (
-          <div className={styles.alert}>
-            ابتدا SQL مرحله پیامک را اجرا کن. جزئیات: {error.message}
-          </div>
-        ) : rows.length > 0 ? (
-          <div className={styles.tableWrap}>
-            <table className={styles.table}>
-              <thead>
-                <tr>
-                  <th>زمان</th>
-                  <th>مشتری/شماره</th>
-                  <th>متن</th>
-                  <th>منبع</th>
-                  <th>وضعیت واقعی</th>
-                  <th>شناسه</th>
-                </tr>
-              </thead>
-
-              <tbody>
-                {rows.map((row) => {
-                  const customerName = row.customer_id
-                    ? customerMap.get(row.customer_id)
-                    : null;
-                  const status = smsStatus(row);
-
-                  return (
-                    <tr key={row.id}>
-                      <td>{formatDateTime(row.sent_at || row.created_at)}</td>
-                      <td>
-                        <b>{customerName || "ارسال دستی"}</b>
-                        <small dir="ltr">{row.recipient}</small>
-                      </td>
-                      <td className={styles.message}>{row.message_text}</td>
-                      <td>{row.source || "—"}</td>
-                      <td>
-                        <span
-                          className={
-                            status.failed ? styles.failed : styles.accepted
-                          }
-                        >
-                          {status.label}
-                        </span>
-                        {receiptState(row) === "pending" && <DeliveryStatusRefresh messageId={row.id} />}
-                        {row.provider_status && receiptState(row) !== "unknown" ? (
-                          <small title={row.provider_status}>
-                            {row.provider_status}
-                          </small>
-                        ) : null}
-                      </td>
-                      <td dir="ltr">{row.provider_rec_id || "—"}</td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-
-            {totalPages > 1 ? (
-              <nav className={styles.pager} aria-label="صفحه‌بندی پیامک‌ها">
-                {page > 1 ? (
-                  <Link href={`/sms?page=${page - 1}`} rel="prev">
-                    صفحه قبل
-                  </Link>
-                ) : (
-                  <span aria-disabled="true">صفحه قبل</span>
+      {team?.role === "owner" && <PanelCheck />}
+      <div className={styles.tools}>
+        <nav aria-label="بازهٔ ارسال">
+          {(
+            [
+              ["today", "امروز"],
+              ["week", "۷ روز اخیر"],
+              ["all", "کل سابقه"],
+            ] as const
+          ).map(([v, label]) => (
+            <Link
+              key={v}
+              aria-current={range === v ? "page" : undefined}
+              href={href({ range: v })}
+            >
+              {label}
+            </Link>
+          ))}
+        </nav>
+        <nav aria-label="نوع پیام">
+          <Link
+            aria-current={scope === "all" ? "page" : undefined}
+            href={href({ scope: "all" })}
+          >
+            همهٔ پیامک‌ها
+          </Link>
+          <Link
+            aria-current={scope === "intro" ? "page" : undefined}
+            href={href({ scope: "intro" })}
+          >
+            فقط معرفی‌ها
+          </Link>
+        </nav>
+      </div>
+      {error ? (
+        <p role="alert" className={styles.alert}>
+          گزارش کامل خوانده نشد. صفحه را دوباره بارگیری کنید.
+        </p>
+      ) : (
+        <>
+          <nav className={styles.stats} aria-label="وضعیت تحویل">
+            {tabs.map(([v, label, n]) => (
+              <Link
+                key={v}
+                data-state={v}
+                aria-current={view === v ? "page" : undefined}
+                href={href({ view: v })}
+              >
+                {label}
+                <strong>{fa.format(n)}</strong>
+              </Link>
+            ))}
+          </nav>
+          {view === "failed" && (
+            <p className={styles.help}>
+              از این تعداد، {fa.format(counts.undelivered)} پیام به مقصد نرسید و{" "}
+              {fa.format(counts.rejected)} درخواست رد شد یا ارسال آن ناموفق بود.
+              برای پیام‌های مربوط به فاکتور، وضعیت فعلی سفارش را در پرونده بررسی
+              کنید.
+            </p>
+          )}
+          {view === "unknown" && (
+            <p className={styles.help}>
+              نداشتن شناسه به معنی نرسیدن نیست. در پنل ملی پیامک از «پیام‌ها ←
+              ارسالی» شماره و ساعت را جست‌وجو کنید. اگر رکورد وجود ندارد،
+              «توسعه‌دهندگان ← لاگ فراخوانی وبسرویس» را بررسی کنید.
+            </p>
+          )}
+          <details className={styles.sendCard}>
+            <summary>ارسال تکی یا تست اتصال و بررسی دستی گزارش‌ها</summary>
+            <SmsCenter />
+          </details>
+          <section className={styles.history}>
+            <header>
+              <h3>
+                {tabs.find(([v]) => v === view)?.[1]} ·{" "}
+                {fa.format(filtered.length)} درخواست
+              </h3>
+              <span>
+                صفحهٔ {fa.format(page)} از {fa.format(pages)}
+              </span>
+            </header>
+            {rows.length === 0 && <p>در این بازه موردی ثبت نشده است.</p>}
+            {rows.map((row) => {
+              const state = receiptState(row);
+              const customer = row.customer_id
+                ? names.get(row.customer_id)
+                : undefined;
+              const mobile = normalizeIranMobile(row.recipient);
+              const message = messages.get(row.id);
+              const failed = state === "undelivered" || state === "rejected";
+              const recent = newer.has(row.id);
+              const match =
+                !row.customer_id ||
+                (customer &&
+                  !customer.archived_at &&
+                  normalizeIranMobile(customer.phone) === mobile &&
+                  (row.source !== "prospect_intro" ||
+                    (customer.status === "prospect" &&
+                      (!customer.lead_stage ||
+                        customer.lead_stage === "new"))));
+              const allow = match && !recent && retryAllowed(row, now);
+              return (
+                <article
+                  key={row.id}
+                  className={styles.record}
+                  data-state={state}
+                >
+                  <div className={styles.person}>
+                    <b>{customer?.name ?? sources[row.source] ?? "پیامک"}</b>
+                    <bdi>{row.recipient}</bdi>
+                    <small>{time.format(new Date(row.created_at))}</small>
+                    <small>
+                      {row.mode === "pattern"
+                        ? "الگوی خدماتی"
+                        : sources[row.source]}
+                      {row.retry_of ? " · تلاش دوم" : ""}
+                    </small>
+                    {customer && (
+                      <Link href={`/customers/${customer.id}`}>
+                        مشاهدهٔ پرونده
+                      </Link>
+                    )}
+                  </div>
+                  <div className={styles.summary}>
+                    <strong>{deliveryLabel(row)}</strong>
+                    {state !== "unknown" && row.provider_status && (
+                      <small>{row.provider_status}</small>
+                    )}
+                    {failed && (
+                      <p>
+                        {recent
+                          ? "پس از این پیام درخواست دیگری برای همین شماره یا مشتری ثبت شده است."
+                          : failureHint(row)}
+                      </p>
+                    )}
+                    {state === "unknown" && (
+                      <small>تا روشن شدن نتیجه دوباره نفرستید.</small>
+                    )}
+                    {state !== "unknown" && row.provider_rec_id && (
+                      <small>
+                        شناسهٔ پیگیری <bdi>{row.provider_rec_id}</bdi>
+                      </small>
+                    )}
+                    {message && (
+                      <details>
+                        <summary>مشاهدهٔ متن</summary>
+                        <p dir="auto">{message}</p>
+                      </details>
+                    )}
+                  </div>
+                  <div>
+                    {state === "pending" && (
+                      <DeliveryStatusRefresh messageId={row.id} />
+                    )}
+                    {allow && mobile && message && (
+                      <Retry
+                        id={row.id}
+                        customerId={row.customer_id}
+                        mobile={mobile}
+                        text={message}
+                        source={row.source}
+                      />
+                    )}
+                    {failed && !allow && (
+                      <small>
+                        {row.retry_of
+                          ? "تلاش دوم ثبت شده است."
+                          : row.mode === "pattern"
+                            ? "فقط از مسیر الگوی مربوط بررسی شود."
+                            : "ارسال مجدد مستقیم غیرفعال است."}
+                      </small>
+                    )}
+                  </div>
+                </article>
+              );
+            })}
+            {pages > 1 && (
+              <nav className={styles.tools} aria-label="صفحه‌بندی پیامک‌ها">
+                {page > 1 && (
+                  <Link href={href({ page: String(page - 1) })}>صفحهٔ قبل</Link>
                 )}
-                <small>
-                  {`صفحه ${numberFormatter.format(page)} از ${numberFormatter.format(totalPages)}`}
-                </small>
-                {page < totalPages ? (
-                  <Link href={`/sms?page=${page + 1}`} rel="next">
-                    صفحه بعد
-                  </Link>
-                ) : (
-                  <span aria-disabled="true">صفحه بعد</span>
+                {page < pages && (
+                  <Link href={href({ page: String(page + 1) })}>صفحهٔ بعد</Link>
                 )}
               </nav>
-            ) : null}
-          </div>
-        ) : (
-          <div className={styles.empty}>
-            هنوز پیامکی از داخل برنامه ارسال نشده است.
-          </div>
-        )}
-      </section>
+            )}
+          </section>
+        </>
+      )}
     </AppShell>
   );
 }

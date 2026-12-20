@@ -4,6 +4,7 @@ import type { ReactNode } from "react";
 import AppShell from "@/components/app-shell";
 import SingleSmsComposer from "@/components/sms/single-sms-composer";
 import DeliveryStatusRefresh from "@/components/sms/delivery-status-refresh";
+import AutoReceipts from "@/components/sms/auto-receipts";
 import { deliveryLabel, receiptCounts, receiptState, type SmsReceipt } from "@/lib/sms/receipt";
 import { normalizeIranMobile } from "@/lib/sms/melipayamak";
 import { tehranDateKey } from "@/lib/finance/metrics";
@@ -125,7 +126,7 @@ export default async function ProspectIntroductions({ searchParams }: {
   const byMobile = new Map<string, Introduction>();
   const byCustomer = new Map<string, Introduction>();
   for (const row of introductions.rows) {
-    if (!row.request_success && row.delivery_status !== "unknown") continue;
+    if (row.source !== "prospect_intro" && !row.request_success && row.delivery_status !== "unknown") continue;
     const mobile = normalizeIranMobile(row.recipient);
     if (mobile) byMobile.set(mobile, row);
     if (row.customer_id) byCustomer.set(row.customer_id, row);
@@ -215,7 +216,9 @@ export default async function ProspectIntroductions({ searchParams }: {
     <AppShell active="sales" title="مشتریان بالقوه" subtitle="ارسال با تأیید شما انجام می‌شود. کلینیک‌های دارای پیام قبلی یا نتیجهٔ نامشخص از صف خارج می‌شوند."
       toolbar={<ProvincePicker action={path} value={province} options={provinceOptions} />}>
       <RefreshQueue />
+      <AutoReceipts />
       <nav className={styles.filters} aria-label="کارهای دیگر">
+        <Link href="/sms?view=failed&scope=intro&range=week">پیگیری معرفی‌های نرسیده و ردشده</Link>
         <Link href="/sales/intro/collect">جمع‌آوری خودکار از اینترنت</Link>
         <Link href="/sales/intro/import">افزودن یکجای مشتری بالقوه</Link>
         <Link href="/sales">قیف فروش (مرحله‌های پیگیری)</Link>

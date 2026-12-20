@@ -10,6 +10,8 @@ type RefreshResponse = {
   undelivered?: number;
   pending?: number;
   untracked?: number;
+  errors?: number;
+  remaining?: number;
   error?: string;
 };
 
@@ -42,7 +44,10 @@ export default function DeliveryStatusRefresh({ introductions, messageId }: {
       const report = data.checked
         ? `${digits.format(data.delivered ?? 0)} تحویل، ${digits.format(data.undelivered ?? 0)} نرسیده و ${digits.format(data.pending ?? 0)} در انتظار.`
         : "پیام در انتظار با شناسهٔ معتبر پیدا نشد.";
-      setMessage(report + (data.untracked
+      setMessage(report +
+        (data.errors ? ` پاسخ ${digits.format(data.errors)} استعلام نامعتبر بود. وضعیت قبلی حفظ شد.` : "") +
+        (data.remaining ? ` ${digits.format(data.remaining)} مورد دیگر باقی است. برای ادامه دوباره بررسی کنید.` : "") +
+        (data.untracked
         ? ` ${digits.format(data.untracked)} مورد بدون شناسه در کل سابقه، فقط در پنل قابل بررسی است.` : ""));
       router.refresh();
     } catch (caught) {
@@ -83,7 +88,7 @@ export default function DeliveryStatusRefresh({ introductions, messageId }: {
         }}
       >
         {loading ? "در حال بررسی..." : messageId ? "استعلام تحویل" :
-          introductions ? "بررسی تحویل همهٔ معرفی‌ها" : "بررسی تحویل واقعی پیامک‌ها"}
+          introductions ? "بررسی تحویل معرفی‌ها" : "بررسی تحویل واقعی پیامک‌ها"}
       </button>
 
       {message ? (

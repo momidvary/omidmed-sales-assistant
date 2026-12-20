@@ -4,6 +4,7 @@ import { useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import AiSmsSuggester from "./ai-sms-suggester";
 import DeliveryStatusRefresh from "./delivery-status-refresh";
+import { hasLink, withoutLinks } from "@/lib/sms/follow-up";
 import SmsTextPresets, { type SmsTextPreset } from "./sms-text-presets";
 import styles from "./sms.module.css";
 
@@ -100,7 +101,7 @@ export default function SingleSmsComposer({
       };
 
       if (!response.ok || !result.success) {
-        if (isIntroduction && (result.code === "PROVIDER_RESULT_UNKNOWN" || result.code === "PROSPECT_ALREADY_CONTACTED")) {
+        if (isIntroduction && (result.code === "PROVIDER_RESULT_UNKNOWN" || result.code === "PROSPECT_ALREADY_CONTACTED" || response.status === 502)) {
           router.refresh();
         }
         if (result.code === "PROVIDER_RESULT_UNKNOWN") setUnconfirmed(true);
@@ -190,6 +191,8 @@ export default function SingleSmsComposer({
             {new Intl.NumberFormat("fa-IR").format(text.length)} نویسه
           </div>
 
+          {hasLink(text) && <button type="button" className={styles.openButton}
+            disabled={loading} onClick={() => setText(withoutLinks(text))}>آماده‌سازی نسخهٔ بدون لینک</button>}
           {isIntroduction ? (
             <p className={styles.counter}>
               عبارت «لغو۱۱» خودکار به آخر پیامک اضافه می‌شود. در صورت مسدود بودن پیامک تبلیغاتی، پیام به گوشی نمی‌رسد.

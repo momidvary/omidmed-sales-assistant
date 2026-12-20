@@ -413,5 +413,5 @@ export function draftSmsText(kind: TargetKind, name: string, product: string | n
     quote: `${who}، اگر درباره قیمتی که اعلام شد سؤالی دارید یا آماده ثبت سفارش هستید، با {contact} تماس بگیرید.`,
     scheduled: `${who}، برای تهیه ${item} و سایر لوازم مصرفی فیزیوتراپی در خدمت شما هستیم. شماره تماس: {contact}`,
   };
-  return `${texts[kind]}\nomidmed.com`;
+  return texts[kind].includes("امیدمد") ? texts[kind] : `${texts[kind]}\nامیدمد`;
 }

@@ -21,7 +21,7 @@ export default function IntroTemplateEditor({ initialText }: { initialText: stri
         <label htmlFor="intro-template">متن مشترک تیم فروش</label>
         <textarea id="intro-template" name="message_text" rows={4} dir="auto" maxLength={INTRO_SMS_LIMIT}
           value={draft ?? initialText} onChange={(event) => setDraft(event.target.value)} required />
-        <small>جملهٔ آخر و لینک واتس‌اپ هم قابل ویرایش‌اند. برای تغییر پیام یک کلینیک از کارت خودش استفاده کنید. «لغو۱۱» هنگام ارسال اضافه می‌شود.</small>
+        <small>جملهٔ آخر و شمارهٔ واتس‌اپ قابل ویرایش‌اند. برای کاهش احتمال رد شدن، متن را بدون لینک بنویسید. «لغو۱۱» هنگام ارسال اضافه می‌شود.</small>
         <div className={styles.templateActions}>
           <button type="submit" disabled={pending}>{pending ? "در حال ذخیره…" : "ذخیرهٔ متن پیش‌فرض"}</button>
         </div>

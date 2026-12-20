@@ -11,11 +11,11 @@ import {
   normalizeIranMobile,
   normalizeSender,
   ensureSingleSmsOptOut,
-  sendSimpleSms,
   sendTrackedSms,
   hasPanelCredentials,
   SmsProviderError,
 } from "@/lib/sms/melipayamak";
+import { hasLink, retryAllowed } from "@/lib/sms/follow-up";
 
 const allowedSources = new Set([
   "manual",
@@ -82,10 +82,11 @@ export async function POST(request: Request) {
     ? sourceValue
     : "manual";
   const isIntroduction = source === "prospect_intro";
+  const retryOf = clean(body.retryOf, 80) || null;
   // Promotional text on the public line must carry the opt-out marker.
   const text =
-    source === "campaign" || isIntroduction || body.marketing === true ? ensureSingleSmsOptOut(rawText) : rawText;
-  const scheduleFollowup = body.scheduleFollowup !== false;
+    source === "campaign" || isIntroduction || retryOf || body.marketing === true ? ensureSingleSmsOptOut(rawText) : rawText;
+  const scheduleFollowup = !retryOf && body.scheduleFollowup !== false;
   const clientRequestId = clean(body.clientRequestId, 80);
 
   if (!rawText || !uuidPattern.test(clientRequestId)) {
@@ -138,14 +139,26 @@ export async function POST(request: Request) {
     );
   }
 
-  if (body.fromDailyList === true) {
+  if (retryOf) {
+    if (!uuidPattern.test(retryOf) || body.confirmRetry !== true || hasLink(rawText) ||
+        campaignId || campaignMemberId || opportunityId || customer?.archived_at ||
+        (customer && normalizeIranMobile(customer.phone) !== mobile)) {
+      return NextResponse.json({error:"شماره و متن بدون لینک را برای ارسال دوباره تأیید کنید."}, {status:400});
+    }
+    const { data: original, error } = await supabase.from("sms_messages")
+      .select("id,customer_id,recipient,source,mode,request_success,delivery_status,provider_status,provider_rec_id,created_at,retry_of")
+      .eq("id",retryOf).maybeSingle();
+    if (error || !original || !retryAllowed(original) || original.source!==source ||
+        original.customer_id!==customerId || normalizeIranMobile(original.recipient)!==mobile) {
+      return NextResponse.json({error:"این پیام شرایط ارسال دوباره را ندارد."},{status:409});
+    }
+  }
+  if (body.fromDailyList === true || retryOf) {
     const block = await dailySmsSendBlock(supabase, customerId, mobile);
     if (block) return NextResponse.json({ error: block.error }, { status: block.status });
   }
 
-  const track = isIntroduction || source === "manual" ||
-    (source === "customer" && body.fromDailyList !== true);
-  const usePanel = track && hasPanelCredentials();
+  const usePanel = hasPanelCredentials();
   const configError = meliPayamakConfigError(usePanel);
 
   if (configError) {
@@ -163,6 +176,7 @@ export async function POST(request: Request) {
     .from("sms_messages")
     .insert({
       client_request_id: clientRequestId,
+      ...(retryOf ? {retry_of:retryOf} : {}),
       customer_id: customerId,
       campaign_id: campaignId,
       campaign_member_id: campaignMemberId,
@@ -200,6 +214,9 @@ export async function POST(request: Request) {
         { status: existing.request_success ? 200 : 409 },
       );
     }
+    if (retryOf && pendingError?.code === "23505") {
+      return NextResponse.json({error:"تلاش قبلی، پیام جدیدتر یا محدودیت تماس وجود دارد. دوباره نفرستید."},{status:409});
+    }
     if (isIntroduction && pendingError?.code === "23505") {
       return NextResponse.json(
         { code: "PROSPECT_ALREADY_CONTACTED", error: "برای این کلینیک یا شماره قبلاً پیامک ثبت شده یا نتیجهٔ ارسال در انتظار بررسی است." },
@@ -212,7 +229,7 @@ export async function POST(request: Request) {
     );
   }
 
-  const send = track ? sendTrackedSms : sendSimpleSms;
+  const send = sendTrackedSms;
   let providerResult: Awaited<ReturnType<typeof send>>;
 
   try {
@@ -287,7 +304,7 @@ export async function POST(request: Request) {
     );
   }
 
-  if (providerResult.success && !isIntroduction) {
+  if (providerResult.success && !isIntroduction && !retryOf) {
     const nextFollowupAt = scheduleFollowup
       ? addTehranDaysAtTen(3)
       : null;

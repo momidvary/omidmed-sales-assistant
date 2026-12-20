@@ -1,6 +1,7 @@
 import Link from "next/link";
 
 import AppShell from "@/components/app-shell";
+import AutoReceipts from "@/components/sms/auto-receipts";
 import { tehranDateKey } from "@/lib/finance/metrics";
 import { DAILY_SMS_TARGETS, DUE_SMS_GAP_DAYS, SMS_COOLDOWN_DAYS, WINBACK_COOLDOWN_DAYS } from "@/lib/sales/sms-targets";
 import { displayedList } from "@/lib/sms/list-view";
@@ -46,6 +47,7 @@ export default async function TodaySmsPage({
 
   return (
     <AppShell active="sms-today" title="پیامک‌های امروز" subtitle="مشتری‌هایی که امروز ارزش پیام دادن دارند">
+      <AutoReceipts />
       <section className={styles.hero}>
         <div>
           <span>فروش و بازاریابی</span>
@@ -58,9 +60,10 @@ export default async function TodaySmsPage({
             </p>
           )}
         </div>
-        <Link href="/sms" className={styles.ready}>
-          تاریخچه پیامک‌ها
-        </Link>
+        <div>
+          <Link href="/sms?view=failed&range=week" className={styles.ready}>پیگیری نرسیده‌ها</Link>
+          <Link href="/sms" className={styles.ready}>تاریخچه پیامک‌ها</Link>
+        </div>
       </section>
 
       {!unavailableReason && (
