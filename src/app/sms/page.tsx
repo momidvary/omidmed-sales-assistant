@@ -2,6 +2,8 @@ import Link from "next/link";
 import AppShell from "@/components/app-shell";
 import { createClient } from "@/lib/supabase/server";
 import SmsCenter from "./sms-center";
+import { deliveryLabel, receiptState } from "@/lib/sms/receipt";
+import DeliveryStatusRefresh from "@/components/sms/delivery-status-refresh";
 import styles from "./sms.module.css";
 
 const numberFormatter = new Intl.NumberFormat("fa-IR");
@@ -44,20 +46,8 @@ function formatDateTime(value: string | null) {
 }
 
 function smsStatus(row: SmsLogRow) {
-  if (row.delivery_status === "delivered") {
-    return { label: "تحویل شد", failed: false };
-  }
-
-  if (
-    row.delivery_status === "undelivered" ||
-    row.delivery_status === "failed" ||
-    row.delivery_status === "rejected" ||
-    !row.request_success
-  ) {
-    return { label: "نرسید", failed: true };
-  }
-
-  return { label: "پذیرفته شد؛ در انتظار تحویل", failed: false };
+  const state = receiptState(row);
+  return { label: deliveryLabel(row), failed: state === "undelivered" || state === "rejected" };
 }
 
 const SMS_PAGE_SIZE = 60;
@@ -146,15 +136,15 @@ export default async function SmsPage({
 
       <section className={styles.metrics}>
         <article>
-          <span>کل ارسال‌ها</span>
+          <span>کل درخواست‌ها</span>
           <strong>{numberFormatter.format(totalMessages)}</strong>
         </article>
         <article>
-          <span>تحویل‌شده به گوشی</span>
+          <span>تحویل به گوشی در این صفحه</span>
           <strong>{numberFormatter.format(deliveredCount)}</strong>
         </article>
         <article>
-          <span>نرسیده یا ردشده</span>
+          <span>نرسیده یا ردشده در این صفحه</span>
           <strong>{numberFormatter.format(failedCount)}</strong>
         </article>
       </section>
@@ -189,7 +179,7 @@ export default async function SmsPage({
       <section className={styles.history}>
         <header>
           <h3>سابقه پیامک‌ها</h3>
-          <span>۶۰ ارسال آخر</span>
+          <span>صفحهٔ {numberFormatter.format(page)} از {numberFormatter.format(totalPages)}</span>
         </header>
 
         {error ? (
@@ -234,7 +224,8 @@ export default async function SmsPage({
                         >
                           {status.label}
                         </span>
-                        {row.provider_status ? (
+                        {receiptState(row) === "pending" && <DeliveryStatusRefresh messageId={row.id} />}
+                        {row.provider_status && receiptState(row) !== "unknown" ? (
                           <small title={row.provider_status}>
                             {row.provider_status}
                           </small>

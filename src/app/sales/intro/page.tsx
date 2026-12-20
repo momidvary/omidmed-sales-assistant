@@ -3,6 +3,8 @@ import type { ReactNode } from "react";
 
 import AppShell from "@/components/app-shell";
 import SingleSmsComposer from "@/components/sms/single-sms-composer";
+import DeliveryStatusRefresh from "@/components/sms/delivery-status-refresh";
+import { deliveryLabel, receiptCounts, receiptState, type SmsReceipt } from "@/lib/sms/receipt";
 import { normalizeIranMobile } from "@/lib/sms/melipayamak";
 import { tehranDateKey } from "@/lib/finance/metrics";
 import { currentCustomerMatcher, mobilesIn } from "@/lib/prospects/match";
@@ -19,7 +21,6 @@ import IntroTemplateEditor from "./template-editor";
 
 const path = "/sales/intro";
 const noProvince = "استان نامشخص";
-const DAILY_LIMIT = 100;
 const historyPageSize = 12;
 const waitingPageSize = 50;
 const number = new Intl.NumberFormat("fa-IR");
@@ -29,8 +30,9 @@ type Prospect = {
   id: string; name: string; phone: string | null; city: string | null; province_resolved: string | null;
   lead_source: string | null; lead_stage: string | null; customer_code: string | null;
 };
-type SmsStatus = { request_success: boolean; delivery_status: string | null };
-type Introduction = SmsStatus & { recipient: string; created_at: string };
+type Introduction = SmsReceipt & {
+  recipient: string; customer_id: string | null; source: string | null; created_at: string;
+};
 type Group = { province: string; leads: Lead[]; total?: number };
 type Lead = Prospect & { mobile: string | null; intro: Introduction | undefined; ready: boolean };
 
@@ -42,16 +44,6 @@ const stages: Record<string, string> = {
   converted: "تبدیل‌شده",
   lost: "از دست رفته",
 };
-
-function deliveryLabel(row: SmsStatus) {
-  switch (row.delivery_status) {
-    case "delivered": return "تحویل شد";
-    case "undelivered": return "به گوشی نرسید";
-    case "failed": return "ارسال ناموفق";
-    case "rejected": return "رد شد";
-    default: return row.request_success ? "پذیرفته شد، در انتظار تحویل" : "نتیجهٔ ارسال نامشخص";
-  }
-}
 
 function groupByProvince(leads: Lead[]) {
   const groups = new Map<string, Group>();
@@ -112,8 +104,9 @@ export default async function ProspectIntroductions({ searchParams }: {
       .eq("status", "prospect").is("archived_at", null)
       .order("created_at").order("id").range(from, to)),
     readHistory<Introduction>((from, to) => supabase.from("sms_messages")
-      .select("recipient,request_success,delivery_status,created_at").eq("source", "prospect_intro")
-      .or("request_success.eq.true,delivery_status.eq.unknown").order("id").range(from, to)),
+      .select("customer_id,source,recipient,request_success,delivery_status,provider_rec_id,created_at")
+      .or("source.eq.prospect_intro,request_success.eq.true,delivery_status.eq.unknown")
+      .order("created_at").order("id").range(from, to)),
     supabase.from("prospect_intro_templates").select("message_text").maybeSingle(),
     readHistory<{ name: string | null; status: string; phone: string | null; normalized_phone: string | null; province_resolved: string | null }>(
       (from, to) => supabase.from("customers").select("name,status,phone,normalized_phone,province_resolved")
@@ -128,7 +121,15 @@ export default async function ProspectIntroductions({ searchParams }: {
   for (const row of buyers.rows) {
     if (row.province_resolved && row.status === "active") buyersByProvince.set(row.province_resolved, (buyersByProvince.get(row.province_resolved) ?? 0) + 1);
   }
-  const byMobile = new Map(introductions.rows.map(row => [row.recipient, row]));
+  // Match the database guard across screens, also after a phone number changes.
+  const byMobile = new Map<string, Introduction>();
+  const byCustomer = new Map<string, Introduction>();
+  for (const row of introductions.rows) {
+    if (!row.request_success && row.delivery_status !== "unknown") continue;
+    const mobile = normalizeIranMobile(row.recipient);
+    if (mobile) byMobile.set(mobile, row);
+    if (row.customer_id) byCustomer.set(row.customer_id, row);
+  }
   const contacted = (lead: Pick<Lead, "intro" | "lead_stage">) =>
     Boolean(lead.intro) || Boolean(lead.lead_stage && lead.lead_stage !== "new");
   // A clinic that is already our customer (same mobile, or same name in the same
@@ -138,7 +139,7 @@ export default async function ProspectIntroductions({ searchParams }: {
     name: customer.name, mobiles: mobilesIn(customer.phone), province: customer.province_resolved,
   })).map(customer => {
     const mobile = normalizeIranMobile(customer.phone);
-    const intro = mobile ? byMobile.get(mobile) : undefined;
+    const intro = byCustomer.get(customer.id) ?? (mobile ? byMobile.get(mobile) : undefined);
     return { ...customer, mobile, intro, ready: Boolean(mobile) && !contacted({ intro, lead_stage: customer.lead_stage }) };
   });
   const provinceRank = (name: string) => name === noProvince ? -1 : buyersByProvince.get(name) ?? 0;
@@ -146,11 +147,10 @@ export default async function ProspectIntroductions({ searchParams }: {
     .sort((a, b) => provinceRank(b) - provinceRank(a) || a.localeCompare(b, "fa"));
   const province = typeof params.province === "string" && provinceNames.includes(params.province) ? params.province : "";
   const inProvince = leads.filter(lead => !province || (lead.province_resolved ?? noProvince) === province);
-  // At most DAILY_LIMIT introductions a day; each SMS sent today uses one place. The whole
-  // queue can be browsed, but the composer closes when no place is left.
   const today = tehranDateKey(new Date());
-  const sentToday = introductions.rows.filter(row => tehranDateKey(new Date(row.created_at)) === today).length;
-  const placesLeft = Math.max(0, DAILY_LIMIT - sentToday);
+  const todayRows = introductions.rows.filter(row => row.source === "prospect_intro" &&
+    tehranDateKey(new Date(row.created_at)) === today);
+  const stats = receiptCounts(todayRows);
   const notMessaged = inProvince.filter(lead => !contacted(lead));
   // Clinics the team typed in by hand come first, or they would wait behind the whole imported list.
   const byHand = (lead: Lead) => Number(Boolean(lead.customer_code?.startsWith("MANUAL-")));
@@ -181,7 +181,7 @@ export default async function ProspectIntroductions({ searchParams }: {
   const page = Number.isSafeInteger(requestedPage) && requestedPage > 0 && requestedPage <= 10_000 ? requestedPage : 1;
   const from = (page - 1) * historyPageSize;
   const query = supabase.from("sms_messages").select(
-    "id,recipient,message_text,request_success,delivery_status,sent_at,created_at",
+    "id,recipient,message_text,request_success,delivery_status,provider_rec_id,provider_status,sent_at,created_at",
     { count: "exact" },
   );
   if (selected?.mobile) {
@@ -212,7 +212,7 @@ export default async function ProspectIntroductions({ searchParams }: {
   }
 
   return (
-    <AppShell active="sales" title="مشتریان بالقوه" subtitle={`روزی تا ${number.format(DAILY_LIMIT)} پیامک معرفی؛ هر کلینیکی که پیامک بگیرد به ستون پیامک‌گرفته‌ها می‌رود`}
+    <AppShell active="sales" title="مشتریان بالقوه" subtitle="ارسال با تأیید شما انجام می‌شود. کلینیک‌های دارای پیام قبلی یا نتیجهٔ نامشخص از صف خارج می‌شوند."
       toolbar={<ProvincePicker action={path} value={province} options={provinceOptions} />}>
       <RefreshQueue />
       <nav className={styles.filters} aria-label="کارهای دیگر">
@@ -221,13 +221,28 @@ export default async function ProspectIntroductions({ searchParams }: {
         <Link href="/sales">قیف فروش (مرحله‌های پیگیری)</Link>
       </nav>
       <AddProspectForm />
+      {!introductions.error && (
+        <section className={styles.receipts} aria-label="گزارش تحویل پیامک‌های معرفی امروز">
+          <div>
+            <h2>معرفی‌های امروز در همهٔ استان‌ها · {number.format(todayRows.length)} درخواست</h2>
+            <div className={styles.metrics}>
+              <span>تحویل به گوشی <b>{number.format(stats.delivered)}</b></span>
+              <span>در انتظار گزارش <b>{number.format(stats.pending)}</b></span>
+              <span>نرسیده <b>{number.format(stats.undelivered)}</b></span>
+              <span>رد یا ناموفق <b>{number.format(stats.rejected)}</b></span>
+              <span>نامشخص <b>{number.format(stats.unknown)}</b></span>
+            </div>
+            {stats.unknown > 0 && <p className={styles.hint}>برای موارد بدون شناسه، گزارش ارسال را در پنل ملی پیامک بررسی کنید. دوباره پیام ندهید.</p>}
+          </div>
+          <DeliveryStatusRefresh introductions />
+        </section>
+      )}
       {failed ? (
         <p role="alert" className={sales.error}>فهرست کلینیک‌ها یا وضعیت ارسال خوانده نشد.</p>
       ) : (
         <div className={styles.columns}>
           <LeadColumn id="intro-waiting" title="مشتریان بالقوه"
             hint={[
-              `امروز ${number.format(sentToday)} پیامک از سقف ${number.format(DAILY_LIMIT)} پیامک روزانه رفته است${placesLeft ? ` و ${number.format(placesLeft)} تا مانده` : "؛ ارسال بعدی از فردا"}.`,
               "کلینیک‌هایی که دستی اضافه کرده‌اید اول می‌آیند، بعد استان‌هایی که مشتری بیشتری در آن‌ها داریم.",
               `${number.format(queue.length)} کلینیک هنوز پیامک نگرفته‌اند.`,
               noMobileCount ? `${number.format(noMobileCount)} کلینیک شمارهٔ موبایل ندارند و نشان داده نمی‌شوند.` : "",
@@ -242,9 +257,9 @@ export default async function ProspectIntroductions({ searchParams }: {
               </nav>
             )}
           </LeadColumn>
-          <LeadColumn id="intro-messaged" title="پیامک‌گرفته‌ها"
-            hint={`${number.format(messagedLeads.length)} کلینیک پیامک معرفی گرفته‌اند؛ جدیدترین بالا. برای سابقه و ثبت نتیجه روی هر کدام بزنید.`}
-            empty="هنوز به کلینیکی پیامک معرفی نرفته است."
+          <LeadColumn id="intro-messaged" title="سابقهٔ تماس و پیامک"
+            hint={`${number.format(messagedLeads.length)} کلینیک با سابقهٔ پیگیری یا درخواست پیامک. برای مشاهدهٔ وضعیت تحویل روی هر کدام بزنید.`}
+            empty="هنوز سابقه‌ای ثبت نشده است."
             groups={messagedLeads.length ? [{ province: "", leads: messagedLeads }] : []} showProvince
             selectedId={selected?.id} link={messageLink} />
         </div>
@@ -267,10 +282,7 @@ export default async function ProspectIntroductions({ searchParams }: {
                 <Link href={`/customers/${selected.id}#followup-form`}>پرونده و ثبت نتیجه</Link>
                 {source && <a href={source} target="_blank" rel="noreferrer">منبع شماره</a>}
               </div>
-              {selected.ready && placesLeft === 0 && (
-                <p className={styles.hint}>سقف {number.format(DAILY_LIMIT)} پیامک معرفی امروز پر شده است. از فردا می‌توانید به این کلینیک پیامک بدهید.</p>
-              )}
-              {selected.mobile && selected.ready && placesLeft > 0 && (
+              {selected.mobile && selected.ready && (
                 <SingleSmsComposer key={selected.id} customerId={selected.id} customerName={selected.name}
                   phone={selected.mobile} source="prospect_intro" defaultText={defaultText} presets={presets} />
               )}
@@ -290,9 +302,13 @@ export default async function ProspectIntroductions({ searchParams }: {
                   <li key={row.id}>
                     <div className={styles.historyMeta}>
                       <time dateTime={row.sent_at ?? row.created_at}>{date.format(new Date(row.sent_at ?? row.created_at))}</time>
-                      <strong>{deliveryLabel(row)}</strong>
+                      <strong data-state={receiptState(row)}>{deliveryLabel(row)}</strong>
                       <span dir="ltr">{row.recipient}</span>
                     </div>
+                    {row.provider_rec_id && <small>شناسهٔ پیگیری <bdi>{row.provider_rec_id}</bdi></small>}
+                    {row.provider_status && ["rejected", "undelivered", "pending"].includes(receiptState(row)) &&
+                      <p className={styles.hint}>{row.provider_status}</p>}
+                    {receiptState(row) === "pending" && <DeliveryStatusRefresh messageId={row.id} />}
                     <p dir="auto">{row.message_text}</p>
                   </li>
                 ))}

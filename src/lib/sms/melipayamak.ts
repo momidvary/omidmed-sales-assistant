@@ -1,3 +1,5 @@
+import { parseProviderJson, validReceipt } from "./receipt";
+
 const PERSIAN_DIGITS = "۰۱۲۳۴۵۶۷۸۹";
 const ARABIC_DIGITS = "٠١٢٣٤٥٦٧٨٩";
 
@@ -102,8 +104,8 @@ type ProviderJson = Record<string, unknown>;
 const MISSING_TOKEN_MESSAGE =
   "توکن ملی پیامک (MELIPAYAMAK_API_TOKEN) در تنظیمات Vercel تعریف نشده است.";
 
-export function meliPayamakConfigError() {
-  if (!process.env.MELIPAYAMAK_API_TOKEN?.trim()) return MISSING_TOKEN_MESSAGE;
+export function meliPayamakConfigError(usePanel = false) {
+  if (!usePanel && !process.env.MELIPAYAMAK_API_TOKEN?.trim()) return MISSING_TOKEN_MESSAGE;
   if (!normalizeSender(process.env.MELIPAYAMAK_SENDER)) {
     return "شماره خط فرستنده ملی پیامک (MELIPAYAMAK_SENDER) در تنظیمات Vercel تعریف نشده است.";
   }
@@ -117,7 +119,7 @@ function isSuccessStatus(status: string) {
 // Melipayamak's REST endpoints and plans name the id field differently
 // (recIds, recId, RecIds, Value) and sometimes return a comma-separated string.
 function collectRecIds(response: ProviderJson): unknown[] {
-  for (const key of ["recIds", "RecIds", "recId", "RecId", "Value", "value"]) {
+  for (const key of ["recIds", "RecIds", "recIDs", "RecIDs", "recId", "RecId", "recID", "RecID", "Value", "value"]) {
     const value = response[key];
     if (Array.isArray(value)) return value;
     if (value != null && String(value).trim() !== "") {
@@ -193,17 +195,15 @@ async function postToProvider(
     let json: ProviderJson = {};
 
     try {
-      json = raw ? (JSON.parse(raw) as ProviderJson) : {};
+      json = raw ? parseProviderJson(raw) : {};
     } catch {
       json = { status: raw || `HTTP ${response.status}` };
     }
 
     if (!response.ok) {
       throw new SmsProviderError(
-        providerStatus(
-          json,
-          `خطای ارتباط با ملی پیامک؛ کد HTTP ${response.status}`,
-        ),
+        providerStatus(json, `خطای ارتباط با ملی پیامک، کد HTTP ${response.status}`),
+        response.status >= 500 || response.status === 408,
       );
     }
 
@@ -229,7 +229,7 @@ export async function sendMultipleSms(input: {
   sender: string;
   to: string[];
   text: string[];
-}) {
+}, requireReceipt = false) {
   if (input.to.length !== input.text.length) {
     throw new Error("تعداد شماره‌ها و متن‌ها برابر نیست.");
   }
@@ -258,7 +258,16 @@ export async function sendMultipleSms(input: {
     const rawRecId =
       recIds[index] == null || recIds[index] === "" ? null : String(recIds[index]);
     const recId = isRealRecId(rawRecId) ? rawRecId : null;
-    const flagged = successes.length === 0 || providerBoolean(successes[index]);
+    const flagged = Array.isArray(response.success)
+      ? successes.length === 0 || providerBoolean(successes[index])
+      : response.success == null || providerBoolean(response.success);
+    if (requireReceipt && (
+      recIds.length > 1 ||
+      (validReceipt(rawRecId) && !flagged) ||
+      (!validReceipt(rawRecId) && !/^-?\d{1,3}$/.test(rawRecId ?? "") && flagged && !/ناموفق|رد شد|نپذیرفت|failed/i.test(status))
+    )) {
+      throw new SmsProviderError("شناسهٔ معتبر از ملی پیامک دریافت نشد.", true);
+    }
 
     // Normally success means a real recId. Some account plans answer with a
     // success status ("عملیات موفق") but no per-recipient ids; that is still
@@ -281,21 +290,17 @@ export async function sendMultipleSms(input: {
   });
 }
 
-/**
- * ارسال‌های تکی برنامه نیز عمداً از متد multiple استفاده می‌کنند؛
- * چون پلن فعال این پروژه متد «چند گیرنده با متن متفاوت» است و
- * پاسخ استاندارد آن شامل recIds و success است.
- */
+// The console plan uses the multiple endpoint even for a single recipient.
 export async function sendSimpleSms(input: {
   sender: string;
   to: string;
   text: string;
-}) {
+}, requireReceipt = false) {
   const [result] = await sendMultipleSms({
     sender: input.sender,
     to: [input.to],
     text: [input.text],
-  });
+  }, requireReceipt);
 
   return {
     success: result.success,
@@ -305,10 +310,6 @@ export async function sendSimpleSms(input: {
   };
 }
 
-/**
- * Sends an approved service-line pattern (وبسرویس خدماتی اشتراکی). The
- * provider fills the approved text with `args` in order.
- */
 type PanelCredentials = { username: string; password: string };
 
 // The legacy panel web service authenticates with the panel username and the
@@ -318,6 +319,64 @@ function panelCredentials(env: Record<string, string | undefined> = process.env)
   const username = env.MELIPAYAMAK_USERNAME?.trim();
   const password = env.MELIPAYAMAK_PANEL_API_KEY?.trim();
   return username && password ? { username, password } : null;
+}
+
+export function hasPanelCredentials() {
+  return Boolean(panelCredentials());
+}
+
+const panelReasons: Record<string, string> = {
+  "0": "اطلاعات ورود پنل معتبر نیست.",
+  "2": "اعتبار پنل کافی نیست.",
+  "3": "سقف روزانهٔ پنل پیامک پر شده است.",
+  "4": "حجم ارسال از حد مجاز پنل بیشتر است.",
+  "5": "خط فرستنده معتبر نیست.",
+  "6": "پنل در حال به‌روزرسانی است.",
+  "7": "متن حاوی واژهٔ فیلترشده است.",
+  "9": "ارسال از این خط عمومی مجاز نیست.",
+  "11": "ارسال نشد.",
+  "14": "پنل لینک داخل پیام را نپذیرفت.",
+  "15": "عبارت لغو پیامک لازم است.",
+  "18": "شمارهٔ گیرنده معتبر نیست.",
+  "35": "دریافت پیامک تبلیغاتی برای این شماره مسدود است.",
+  "-109": "پنل به تنظیم IP مجاز نیاز دارد.",
+  "-110": "کلید وب‌سرویس پنل لازم است.",
+};
+
+// Use the original promotional sender. No service template, alternate line
+// or second submission on an ambiguous response.
+export async function sendTrackedSms(input: { sender: string; to: string; text: string }) {
+  const credentials = panelCredentials();
+  const uncertain = () => new SmsProviderError("شناسهٔ معتبر از ملی پیامک دریافت نشد.", true);
+  if (!credentials) {
+    const result = await sendSimpleSms(input, true);
+    if (result.success && !validReceipt(result.recId)) throw uncertain();
+    return result;
+  }
+
+  let json: ProviderJson;
+  try {
+    const response = await fetch("https://rest.payamak-panel.com/api/SendSMS/SendSMS", {
+      method: "POST",
+      headers: { "Content-Type": "application/x-www-form-urlencoded", Accept: "application/json" },
+      body: new URLSearchParams({ ...credentials, from: normalizeSender(input.sender), to: input.to,
+        text: input.text, isFlash: "false" }),
+      cache: "no-store",
+      redirect: "error",
+      signal: AbortSignal.timeout(20_000),
+    });
+    if (!response.ok) throw uncertain();
+    json = parseProviderJson(await response.text());
+  } catch {
+    throw uncertain();
+  }
+  const value = String(json.Value ?? "").trim();
+  if (validReceipt(value) && String(json.RetStatus) === "1") {
+    return { success: true, recId: value, status: "پذیرفته شد، منتظر گزارش تحویل" };
+  }
+  if (!/^-?\d{1,3}$/.test(value) || value === "-10") throw uncertain();
+  return { success: false, recId: null,
+    status: `${panelReasons[value] ?? "پنل ارسال را نپذیرفت."} (کد ${value})` };
 }
 
 export function patternSendingConfigured(env: Record<string, string | undefined> = process.env) {
