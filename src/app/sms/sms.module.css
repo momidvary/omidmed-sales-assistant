@@ -87,7 +87,7 @@
 }
 .stats {
   display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
+  grid-template-columns: repeat(6, minmax(0, 1fr));
   gap: 10px;
   margin: 10px 0 16px;
 }
@@ -109,6 +109,7 @@
   font-size: 22px;
   margin-top: 4px;
 }
+.stats a[data-state="blocked"],
 .stats a[data-state="failed"],
 .record:is([data-state="undelivered"], [data-state="rejected"]) strong,
 .alert {
@@ -239,9 +240,7 @@
     padding: 9px 12px;
     font-size: 12px;
   }
-  .stats a:first-child {
-    grid-column: 1/-1;
-  }
+
   .stats a strong {
     font-size: 18px;
     margin: 0;

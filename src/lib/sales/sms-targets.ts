@@ -156,6 +156,7 @@ export function exclusionReason(
   kind: TargetKind | null = null,
   timing?: NeedPrediction | null,
 ) {
+  if (customer.status === "prospect") return "مشتری بالقوه";
   if (customer.status === "lost") return "از دست رفته";
   if (customer.archived_at) return "بایگانی";
   if (!hasMobile) return "موبایل ندارد";

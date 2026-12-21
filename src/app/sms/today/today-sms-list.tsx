@@ -351,7 +351,7 @@ export default function TodaySmsList({
         const result = results[target.customerId];
         const suggestions = ai[target.customerId];
         return (
-          <article key={target.customerId} className={`${styles.card} ${result?.ok ? styles.done : ""}`}>
+          <article id={`target-${target.customerId}`} style={{scrollMarginTop: 140}} key={target.customerId} className={`${styles.card} ${result?.ok ? styles.done : ""}`}>
             <div className={styles.head}>
               <label className={styles.pick}>
                 <input

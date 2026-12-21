@@ -346,6 +346,7 @@ export default async function Home({
     <AppShell
       active="home"
       title="کارهای امروز"
+      toolbar={<Link className={styles.profile} href="/sales/desk">ورود به میز کار فروشنده</Link>}
       subtitle="کارها را از بالا به پایین انجام دهید؛ هر کارت شما را به همان کار می‌برد."
     >
       {params.saved && savedMessages[params.saved] ? (

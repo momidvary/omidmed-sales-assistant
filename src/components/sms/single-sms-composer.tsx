@@ -4,7 +4,7 @@ import { useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import AiSmsSuggester from "./ai-sms-suggester";
 import DeliveryStatusRefresh from "./delivery-status-refresh";
-import { hasLink, withoutLinks } from "@/lib/sms/follow-up";
+import { hasLink, withoutLinks, introLinkWarning } from "@/lib/sms/follow-up";
 import SmsTextPresets, { type SmsTextPreset } from "./sms-text-presets";
 import styles from "./sms.module.css";
 
@@ -63,12 +63,16 @@ export default function SingleSmsComposer({
   } | null>(null);
   const requestIdRef = useRef<string | null>(null);
 
+  const introLink = isIntroduction && hasLink(text);
+  const sending = useRef(false);
   async function send() {
+    if (sending.current || introLink || unconfirmed) return;
     if (!text.trim()) {
       setMessage({ type: "error", text: "متن پیامک خالی است." });
       return;
     }
 
+    sending.current = true;
     setLoading(true);
     setMessage(null);
     const clientRequestId = requestIdRef.current ?? crypto.randomUUID();
@@ -104,7 +108,7 @@ export default function SingleSmsComposer({
         if (isIntroduction && (result.code === "PROVIDER_RESULT_UNKNOWN" || result.code === "PROSPECT_ALREADY_CONTACTED" || response.status === 502)) {
           router.refresh();
         }
-        if (result.code === "PROVIDER_RESULT_UNKNOWN") setUnconfirmed(true);
+        if (result.code === "PROVIDER_RESULT_UNKNOWN" || result.code === "PROSPECT_ALREADY_CONTACTED") setUnconfirmed(true);
         else requestIdRef.current = null;
         throw new Error(result.error || (result.code === "PROVIDER_RESULT_UNKNOWN"
           ? "نتیجهٔ ارسال نامشخص است. دوباره نفرستید." : "ارسال پیامک انجام نشد."));
@@ -112,22 +116,27 @@ export default function SingleSmsComposer({
 
       requestIdRef.current = null;
 
+      setUnconfirmed(true);
       setMessage({
         type: "success",
         messageId: result.recId ? result.messageId : undefined,
         text:
           result.warning ||
           (result.recId
-            ? `ملی پیامک درخواست را با شناسهٔ ${result.recId} پذیرفت. تحویل به گوشی هنوز تأیید نشده است.`
+            ? `ملی پیامک درخواست را با شناسهٔ ${result.recId} پذیرفت. برای وضعیت تحویل، گزارش همین پیام را ببینید.`
             : "شناسهٔ پیگیری نداریم. تحویل نامشخص است. دوباره نفرستید."),
       });
       if (isIntroduction || source === "manual") router.refresh();
     } catch (error) {
+      const uncertain = requestIdRef.current !== null;
+      if (uncertain) setUnconfirmed(true);
       setMessage({
         type: "error",
-        text: error instanceof Error ? error.message : "ارسال انجام نشد.",
+        text: uncertain ? "نتیجهٔ درخواست قطعی نیست. تاریخچه را بررسی کنید و دوباره نفرستید." :
+          error instanceof Error ? error.message : "ارسال انجام نشد.",
       });
     } finally {
+      sending.current = false;
       setLoading(false);
     }
   }
@@ -196,7 +205,8 @@ export default function SingleSmsComposer({
           {isIntroduction ? (
             <p className={styles.counter}>
               عبارت «لغو۱۱» خودکار به آخر پیامک اضافه می‌شود. در صورت مسدود بودن پیامک تبلیغاتی، پیام به گوشی نمی‌رسد.
-              {/(https?:\/\/|www\.|wa\.me\/)/i.test(text) && " بعضی خطوط، متن دارای لینک را نمی‌پذیرند."}
+              {introLink && <strong role="alert"> {introLinkWarning}</strong>}
+              {" "}پس از تأیید تحویل برای سرنخ جدید، سه روز بعد یادآوری ثبت می‌شود. هیچ ارسال خودکاری انجام نمی‌شود.
             </p>
           ) : customerId ? (
             <label className={styles.checkbox}>
@@ -220,14 +230,19 @@ export default function SingleSmsComposer({
             </div>
           ) : null}
 
-          <button
+          {message?.type === "success" && !isIntroduction && message.messageId ? (
+            <button type="button" className={styles.openButton} onClick={() => {
+              setMessage(null); setUnconfirmed(false); setText("");
+              if (!customerId) setManualMobile("");
+            }}>نوشتن پیام تازه</button>
+          ) : <button
             className={styles.sendButton}
             type="button"
-            disabled={loading || unconfirmed || (isIntroduction && message?.type === "success")}
+            disabled={loading || unconfirmed || introLink || (isIntroduction && message?.type === "success")}
             onClick={send}
           >
             {loading ? "در حال ارسال..." : "تأیید و ارسال پیامک"}
-          </button>
+          </button>}
         </div>
       ) : null}
     </div>
