@@ -5,6 +5,7 @@ import { useState } from "react";
 
 type RefreshResponse = {
   success?: boolean;
+  label?: string;
   checked?: number;
   delivered?: number;
   undelivered?: number;
@@ -41,9 +42,9 @@ export default function DeliveryStatusRefresh({ introductions, messageId }: {
       }
 
       const digits = new Intl.NumberFormat("fa-IR");
-      const report = data.checked
+      const report = data.label || (data.checked
         ? `${digits.format(data.delivered ?? 0)} تحویل، ${digits.format(data.undelivered ?? 0)} نرسیده و ${digits.format(data.pending ?? 0)} در انتظار.`
-        : "پیام در انتظار با شناسهٔ معتبر پیدا نشد.";
+        : "پیام در انتظار با شناسهٔ معتبر پیدا نشد.");
       setMessage(report +
         (data.errors ? ` پاسخ ${digits.format(data.errors)} استعلام نامعتبر بود. وضعیت قبلی حفظ شد.` : "") +
         (data.remaining ? ` ${digits.format(data.remaining)} مورد دیگر باقی است. برای ادامه دوباره بررسی کنید.` : "") +

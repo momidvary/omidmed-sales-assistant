@@ -1,0 +1,286 @@
+.desk,
+.list {
+  display: grid;
+  gap: 14px;
+  min-width: 0;
+  grid-template-columns: minmax(0, 1fr);
+}
+.desk a {
+  text-decoration: none;
+}
+.desk h2,
+.desk p {
+  margin: 0;
+}
+.desk h2 {
+  font-size: 18px;
+}
+.desk p,
+.note {
+  font-size: 13px;
+  color: var(--text-soft);
+  line-height: 1.9;
+}
+.desk p[role="alert"] {
+  color: var(--danger);
+}
+.banner,
+.title,
+.head,
+.actions,
+.meta,
+.tags,
+.report,
+.search,
+.pager {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.banner,
+.title,
+.head {
+  justify-content: space-between;
+}
+.banner {
+  background: linear-gradient(115deg, #075950, #117d72);
+  color: white;
+  padding: 22px;
+  border-radius: 20px;
+}
+.banner p {
+  color: #dcf6ef;
+}
+.search {
+  flex: 1;
+  max-width: 500px;
+  min-width: min(100%, 230px);
+  gap: 6px;
+  flex-wrap: nowrap;
+}
+.search input {
+  flex: 1;
+  min-width: 0;
+}
+.desk input,
+.desk select,
+.desk button,
+.actions a,
+.actions summary,
+.pager a {
+  min-height: 42px;
+  border: 1px solid var(--line-strong);
+  border-radius: 11px;
+  background: white;
+  padding: 8px 14px;
+  font-size: 14px;
+  color: var(--primary-dark);
+  font-weight: 650;
+  min-width: 0;
+}
+.desk button,
+.actions summary {
+  cursor: pointer;
+}
+.desk button:disabled {
+  opacity: 0.55;
+  cursor: wait;
+}
+.search button {
+  background: #d7f6ec;
+  border-color: transparent;
+}
+.tabs {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 8px;
+}
+.tabs a,
+.card,
+.empty,
+.report {
+  border: 1px solid var(--line);
+  background: white;
+  border-radius: 16px;
+  box-shadow: var(--shadow-soft);
+}
+.tabs a {
+  padding: 12px;
+  font-weight: 650;
+  font-size: 13px;
+}
+.tabs a strong {
+  display: block;
+  font-size: 24px;
+  line-height: 1.45;
+}
+.tabs a:hover,
+.desk button:hover,
+.actions summary:hover,
+.actions a:hover {
+  border-color: var(--primary);
+}
+.tabs a[aria-current],
+.notice {
+  background: #e1f6ef;
+  border: 1px solid var(--primary);
+  color: var(--primary-dark);
+}
+.report {
+  padding: 12px 16px;
+  gap: 8px 20px;
+  font-size: 13px;
+}
+.report a,
+.title a,
+.pager a {
+  color: var(--primary-dark);
+  font-weight: 700;
+}
+.report a:first-of-type {
+  color: #923e1c;
+}
+.report a:hover,
+.title a:hover,
+.name:hover {
+  text-decoration: underline;
+}
+.title {
+  margin: 10px 0 0;
+  font-size: 14px;
+}
+.card,
+.notice,
+.empty {
+  padding: 18px;
+  overflow-wrap: anywhere;
+}
+.card {
+  display: grid;
+  gap: 8px;
+  grid-template-columns: minmax(0, 1fr);
+}
+.head > div {
+  min-width: 0;
+}
+.name {
+  font-size: 17px;
+  font-weight: 800;
+}
+.meta {
+  font-size: 13px;
+  color: var(--text-soft);
+}
+.tags span {
+  border-radius: 8px;
+  padding: 4px 10px;
+  font-size: 12px;
+  font-weight: 700;
+  background: var(--primary-soft);
+  color: var(--primary-dark);
+}
+.tags span[data-late="true"] {
+  background: #fff1df;
+  color: #8a4317;
+}
+.card .hint {
+  color: var(--primary-dark);
+  font-weight: 650;
+}
+.actions {
+  border-top: 1px solid var(--line);
+  padding-top: 12px;
+  gap: 8px;
+}
+.actions details[open] {
+  flex-basis: 100%;
+}
+.actions summary {
+  width: fit-content;
+}
+.actions summary,
+.desk .primary,
+.outcomes button[aria-pressed="true"] {
+  background: var(--primary-dark);
+  color: #fff;
+  border-color: transparent;
+}
+.outcomes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+  padding: 12px 0;
+}
+.form {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  background: #f3f8f6;
+  padding: 14px;
+  border-radius: 14px;
+}
+.form label {
+  display: grid;
+  gap: 5px;
+  font-size: 13px;
+  min-width: 0;
+}
+.note {
+  grid-column: 1/-1;
+}
+.notice {
+  border-radius: 12px;
+  position: sticky;
+  top: 10px;
+  z-index: 2;
+}
+.pager {
+  justify-content: center;
+}
+@media (max-width: 1100px) {
+  .tabs {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+@media (max-width: 690px) {
+  .tabs {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .tabs a {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 4px;
+    padding: 9px;
+  }
+  .tabs a strong {
+    font-size: 18px;
+  }
+  .banner,
+  .card,
+  .report,
+  .form {
+    padding: 12px;
+  }
+  .search {
+    flex-basis: 100%;
+  }
+  .outcomes button {
+    flex: 1 1 43%;
+    padding: 7px;
+  }
+  .desk input,
+  .desk select,
+  .desk button {
+    padding: 7px;
+    font-size: 14px;
+  }
+  .form {
+    gap: 7px;
+  }
+  .tags,
+  .meta {
+    gap: 6px;
+  }
+}

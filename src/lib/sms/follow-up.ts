@@ -1,4 +1,4 @@
-import { receiptState, validReceipt, type SmsReceipt } from "./receipt";
+import { receiptCounts, receiptState, validReceipt, type SmsReceipt } from "./receipt";
 import { normalizeIranMobile } from "./melipayamak";
 
 export type DeliveryRow = SmsReceipt & {
@@ -13,7 +13,7 @@ export type DeliveryRow = SmsReceipt & {
 };
 
 export const hasLink = (text: string) =>
-  /(?:https?:\/\/|www\.|wa\.me\/|\b[\w-]+\.(?:ir|com|net|org|me)\b)/i.test(
+  /(?:https?:\/\/|www\.|wa\.me\/|\b[\w-]+\.(?:[a-z]{2,24})\b)/i.test(
     text,
   );
 
@@ -21,7 +21,7 @@ export function withoutLinks(text: string) {
   return text
     .replace(/(?:https?:\/\/)?wa\.me\/(?:98|0)(9\d{9})(?:\?\S*)?/gi, "0$1")
     .replace(
-      /(?:https?:\/\/|www\.)\S+|\b[\w-]+\.(?:ir|com|net|org|me)\b\S*/gi,
+      /(?:https?:\/\/|www\.)\S+|\b[\w-]+\.(?:[a-z]{2,24})\b\S*/gi,
       "",
     )
     .replace(/[ \t]+/g, " ")
@@ -37,9 +37,11 @@ export function failureHint(row: DeliveryRow) {
   if (state === "delivered") return "تحویل این پیام تأیید شده است.";
   if (state === "unknown")
     return "با شماره و زمان در پنل ملی پیامک بررسی کنید. دوباره نفرستید.";
-  if (state === "pending") return "تا دریافت گزارش نهایی صبر کنید.";
+  if (state === "pending") return codeOf(row) === "100"
+    ? "اپراتور هنوز نتیجهٔ قطعی نداده است. ممکن است پیام رسیده باشد. دوباره نفرستید."
+    : "تا دریافت گزارش نهایی صبر کنید.";
   const detail = row.provider_status ?? "";
-  if (codeOf(row) === "35" || /مسدود|لیست سیاه|بلک.?لیست/.test(detail))
+  if (isBlocked(row))
     return "دریافت تبلیغات مسدود است. پیام تبلیغاتی را تکرار نکنید.";
   if (row.provider_rec_id && state === "rejected")
     return "شناسه و نتیجهٔ رد هم‌زمان ثبت شده‌اند. ابتدا گزارش پنل را بررسی کنید.";
@@ -104,3 +106,23 @@ export function newerContactIds(rows: DeliveryRow[]) {
   }
   return archived;
 }
+
+// A blocked recipient is a distinct action, never a candidate for another attempt.
+export function isBlocked(row: DeliveryRow) {
+  return ["undelivered", "rejected"].includes(receiptState(row)) &&
+    (codeOf(row) === "35" || /مسدود|لیست سیاه|بلک.?لیست/.test(row.provider_status ?? ""));
+}
+
+export function deliveryReport(rows: DeliveryRow[]) {
+  const counts = receiptCounts(rows);
+  const blocked = rows.filter(isBlocked).length;
+  return {
+    ...counts,
+    blocked,
+    failed: counts.rejected + counts.undelivered - blocked,
+    confirmedPercent: rows.length ? counts.delivered * 100 / rows.length : null,
+    awaiting: counts.unknown + counts.pending,
+  };
+}
+
+export const introLinkWarning = "برای معرفی، لینک را حذف کنید و شمارهٔ واتس‌اپ را بنویسید. مجوز ارسال لینک روی این خط تأیید نشده است.";

@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 
 import { createClient } from "@/lib/supabase/server";
 import { checkSingleDelivery } from "@/lib/sms/melipayamak-delivery";
-import { validReceipt } from "@/lib/sms/receipt";
+import { deliveryLabel, validReceipt } from "@/lib/sms/receipt";
 import { pollRecentReceipts } from "@/lib/sms/poll";
 import { getTeamContext } from "@/lib/team";
 
@@ -27,10 +27,10 @@ export async function POST(request: Request) {
   }
 
   const query = new URL(request.url).searchParams;
+  const team = await getTeamContext();
+  if (!team || team.role === "packer")
+    return NextResponse.json({ error: "دسترسی ندارید." }, { status: 403 });
   if (query.get("recent") === "1") {
-    const team = await getTeamContext();
-    if (!team || team.role === "packer")
-      return NextResponse.json({ error: "دسترسی ندارید." }, { status: 403 });
     try {
       return NextResponse.json({
         success: true,
@@ -53,6 +53,14 @@ export async function POST(request: Request) {
       { status: 400 },
     );
   }
+  async function currentLabel() {
+    if (!message || !team) return undefined;
+    const { data } = await supabase.from("sms_messages")
+      .select("request_success,delivery_status,provider_rec_id,provider_status")
+      .eq("owner_id",team.ownerId).eq("id",message).maybeSingle();
+    if (!data) return "پیام پیدا نشد. صفحه را تازه کنید.";
+    return deliveryLabel(data) + (data.provider_status?.includes("(کد 100)") ? " · کد ۱۰۰، ممکن است پیام رسیده باشد. دوباره نفرستید." : "");
+  }
   const rows: MessageRow[] = [];
   let untracked = 0;
   const pageSize = 500;
@@ -60,6 +68,7 @@ export async function POST(request: Request) {
     const pending = supabase
       .from("sms_messages")
       .select("id,provider_rec_id,request_success")
+      .eq("owner_id",team.ownerId)
       .in("delivery_status", ["accepted", "unknown"]);
     if (message) pending.eq("id", message);
     if (query.get("source") === "prospect_intro")
@@ -89,6 +98,7 @@ export async function POST(request: Request) {
     return NextResponse.json({
       success: true,
       checked: 0,
+      label: await currentLabel(),
       untracked,
       delivered: 0,
       undelivered: 0,
@@ -151,6 +161,7 @@ export async function POST(request: Request) {
             error_message:
               status.deliveryStatus === "undelivered" ? providerStatus : null,
           })
+          .eq("owner_id",team.ownerId)
           .eq("id", row.id)
           .eq("provider_rec_id", row.provider_rec_id)
           .in("delivery_status", ["accepted", "unknown"]);
@@ -184,6 +195,7 @@ export async function POST(request: Request) {
   return NextResponse.json({
     success: true,
     checked: statuses.length,
+    label: await currentLabel(),
     errors,
     remaining,
     untracked,

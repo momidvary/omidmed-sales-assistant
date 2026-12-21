@@ -21,8 +21,9 @@ test("past introductions without a receipt never imply handset delivery, and 100
   const page = readFileSync("src/app/sales/intro/page.tsx", "utf8");
   assert.doesNotMatch(page, /DAILY_LIMIT|placesLeft|ارسال بعدی از فردا/);
   assert.match(page, /selected\.mobile && selected\.ready &&/);
-  assert.match(page, /byCustomer\.get\(customer.id\)/);
-  assert.match(page, /byMobile\.get\(mobile\)/);
+  const queue = readFileSync("src/app/sales/intro/queue.ts", "utf8");
+  assert.match(queue, /byCustomer\.get\(customer.id\)/);
+  assert.match(queue, /byMobile\.get\(mobile\)/);
 });
 
 test("advertising sender is preserved, panel codes explained, no fallback on uncertainty", async (t) => {

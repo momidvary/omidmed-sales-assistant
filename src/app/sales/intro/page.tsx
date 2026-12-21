@@ -5,11 +5,12 @@ import AppShell from "@/components/app-shell";
 import SingleSmsComposer from "@/components/sms/single-sms-composer";
 import DeliveryStatusRefresh from "@/components/sms/delivery-status-refresh";
 import AutoReceipts from "@/components/sms/auto-receipts";
-import { deliveryLabel, receiptCounts, receiptState, type SmsReceipt } from "@/lib/sms/receipt";
-import { normalizeIranMobile } from "@/lib/sms/melipayamak";
+import { deliveryReport } from "@/lib/sms/follow-up";
+import { deliveryLabel, receiptState } from "@/lib/sms/receipt";
+
 import { tehranDateKey } from "@/lib/finance/metrics";
-import { currentCustomerMatcher, mobilesIn } from "@/lib/prospects/match";
-import { readHistory } from "@/lib/supabase/read-history";
+import { loadIntroQueue, readyLeads, type Prospect, type Introduction } from "./queue";
+
 import { createClient } from "@/lib/supabase/server";
 
 import sales from "../sales.module.css";
@@ -27,13 +28,6 @@ const waitingPageSize = 50;
 const number = new Intl.NumberFormat("fa-IR");
 const date = new Intl.DateTimeFormat("fa-IR", { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Tehran" });
 
-type Prospect = {
-  id: string; name: string; phone: string | null; city: string | null; province_resolved: string | null;
-  lead_source: string | null; lead_stage: string | null; customer_code: string | null;
-};
-type Introduction = SmsReceipt & {
-  recipient: string; customer_id: string | null; source: string | null; created_at: string;
-};
 type Group = { province: string; leads: Lead[]; total?: number };
 type Lead = Prospect & { mobile: string | null; intro: Introduction | undefined; ready: boolean };
 
@@ -99,50 +93,15 @@ export default async function ProspectIntroductions({ searchParams }: {
 }) {
   const params = await searchParams;
   const supabase = await createClient();
-  const [customers, introductions, template, buyers] = await Promise.all([
-    readHistory<Prospect>((from, to) => supabase.from("customers")
-      .select("id,name,phone,city,province_resolved,lead_source,lead_stage,customer_code")
-      .eq("status", "prospect").is("archived_at", null)
-      .order("created_at").order("id").range(from, to)),
-    readHistory<Introduction>((from, to) => supabase.from("sms_messages")
-      .select("customer_id,source,recipient,request_success,delivery_status,provider_rec_id,created_at")
-      .or("source.eq.prospect_intro,request_success.eq.true,delivery_status.eq.unknown")
-      .order("created_at").order("id").range(from, to)),
+  const [pool, template] = await Promise.all([
+    loadIntroQueue(supabase),
     supabase.from("prospect_intro_templates").select("message_text").maybeSingle(),
-    readHistory<{ name: string | null; status: string; phone: string | null; normalized_phone: string | null; province_resolved: string | null }>(
-      (from, to) => supabase.from("customers").select("name,status,phone,normalized_phone,province_resolved")
-        .neq("status", "prospect").order("id").range(from, to)),
   ]);
+  const { leads, introductions, failed, buyersByProvince, contacted } = pool;
   const defaultText = template.data?.message_text ?? PAD_INTRO_SMS;
   const presets = INTRO_OFFERS.some(offer => offer.text === defaultText)
     ? INTRO_OFFERS
     : [...INTRO_OFFERS, { label: "متن پیش‌فرض تیم", text: defaultText }];
-  const failed = customers.error || introductions.error || buyers.error;
-  const buyersByProvince = new Map<string, number>();
-  for (const row of buyers.rows) {
-    if (row.province_resolved && row.status === "active") buyersByProvince.set(row.province_resolved, (buyersByProvince.get(row.province_resolved) ?? 0) + 1);
-  }
-  // Match the database guard across screens, also after a phone number changes.
-  const byMobile = new Map<string, Introduction>();
-  const byCustomer = new Map<string, Introduction>();
-  for (const row of introductions.rows) {
-    if (row.source !== "prospect_intro" && !row.request_success && row.delivery_status !== "unknown") continue;
-    const mobile = normalizeIranMobile(row.recipient);
-    if (mobile) byMobile.set(mobile, row);
-    if (row.customer_id) byCustomer.set(row.customer_id, row);
-  }
-  const contacted = (lead: Pick<Lead, "intro" | "lead_stage">) =>
-    Boolean(lead.intro) || Boolean(lead.lead_stage && lead.lead_stage !== "new");
-  // A clinic that is already our customer (same mobile, or same name in the same
-  // province) never shows up as a potential customer.
-  const isCustomer = currentCustomerMatcher(buyers.rows);
-  const leads: Lead[] = customers.rows.filter(customer => !isCustomer({
-    name: customer.name, mobiles: mobilesIn(customer.phone), province: customer.province_resolved,
-  })).map(customer => {
-    const mobile = normalizeIranMobile(customer.phone);
-    const intro = byCustomer.get(customer.id) ?? (mobile ? byMobile.get(mobile) : undefined);
-    return { ...customer, mobile, intro, ready: Boolean(mobile) && !contacted({ intro, lead_stage: customer.lead_stage }) };
-  });
   const provinceRank = (name: string) => name === noProvince ? -1 : buyersByProvince.get(name) ?? 0;
   const provinceNames = [...new Set(leads.map(lead => lead.province_resolved ?? noProvince))]
     .sort((a, b) => provinceRank(b) - provinceRank(a) || a.localeCompare(b, "fa"));
@@ -151,12 +110,9 @@ export default async function ProspectIntroductions({ searchParams }: {
   const today = tehranDateKey(new Date());
   const todayRows = introductions.rows.filter(row => row.source === "prospect_intro" &&
     tehranDateKey(new Date(row.created_at)) === today);
-  const stats = receiptCounts(todayRows);
+  const stats = deliveryReport(todayRows);
   const notMessaged = inProvince.filter(lead => !contacted(lead));
-  // Clinics the team typed in by hand come first, or they would wait behind the whole imported list.
-  const byHand = (lead: Lead) => Number(Boolean(lead.customer_code?.startsWith("MANUAL-")));
-  const queue = notMessaged.filter(lead => lead.ready)
-    .toSorted((a, b) => byHand(b) - byHand(a) || provinceRank(b.province_resolved ?? noProvince) - provinceRank(a.province_resolved ?? noProvince));
+  const queue = readyLeads(pool, province);
   const waitingPages = Math.max(1, Math.ceil(queue.length / waitingPageSize));
   const requestedWaitingPage = Number(params.page ?? "1");
   const waitingPage = Number.isSafeInteger(requestedWaitingPage) ? Math.min(Math.max(1, requestedWaitingPage), waitingPages) : 1;
@@ -218,6 +174,7 @@ export default async function ProspectIntroductions({ searchParams }: {
       <RefreshQueue />
       <AutoReceipts />
       <nav className={styles.filters} aria-label="کارهای دیگر">
+        <Link href="/sales/desk">میز کار فروشنده</Link>
         <Link href="/sms?view=failed&scope=intro&range=week">پیگیری معرفی‌های نرسیده و ردشده</Link>
         <Link href="/sales/intro/collect">جمع‌آوری خودکار از اینترنت</Link>
         <Link href="/sales/intro/import">افزودن یکجای مشتری بالقوه</Link>
@@ -231,10 +188,11 @@ export default async function ProspectIntroductions({ searchParams }: {
             <div className={styles.metrics}>
               <span>تحویل به گوشی <b>{number.format(stats.delivered)}</b></span>
               <span>در انتظار گزارش <b>{number.format(stats.pending)}</b></span>
-              <span>نرسیده <b>{number.format(stats.undelivered)}</b></span>
-              <span>رد یا ناموفق <b>{number.format(stats.rejected)}</b></span>
+              <span>نرسیده یا رد شده <b>{number.format(stats.failed)}</b></span>
+              <span>تبلیغات مسدود <b>{number.format(stats.blocked)}</b></span>
               <span>نامشخص <b>{number.format(stats.unknown)}</b></span>
             </div>
+            {stats.confirmedPercent !== null && <p className={styles.hint}>تحویل تأییدشده از کل درخواست‌ها {new Intl.NumberFormat("fa-IR",{maximumFractionDigits:2}).format(stats.confirmedPercent)}٪ · {number.format(stats.awaiting)} مورد هنوز نتیجهٔ قطعی ندارند.</p>}
             {stats.unknown > 0 && <p className={styles.hint}>برای موارد بدون شناسه، گزارش ارسال را در پنل ملی پیامک بررسی کنید. دوباره پیام ندهید.</p>}
           </div>
           <DeliveryStatusRefresh introductions />

@@ -54,6 +54,7 @@ const menuGroups: Array<{ title: string; items: MenuItem[] }> = [
     title: "کار روزانه",
     items: [
       { label: "کارهای امروز", icon: "home", href: "/", key: "home" },
+      { label: "میز کار فروشنده", icon: "followup", href: "/sales/desk", key: "seller-desk" },
       { label: "پیامک‌های امروز", icon: "check", href: "/sms/today", key: "sms-today" },
       { label: "دفتر فاکتور فروش", icon: "check", href: "/workshop", key: "workshop" },
       { label: "مشتریان", icon: "users", href: "/customers", key: "customers" },

@@ -15,7 +15,7 @@ import {
   hasPanelCredentials,
   SmsProviderError,
 } from "@/lib/sms/melipayamak";
-import { hasLink, retryAllowed } from "@/lib/sms/follow-up";
+import { hasLink, introLinkWarning, retryAllowed } from "@/lib/sms/follow-up";
 
 const allowedSources = new Set([
   "manual",
@@ -122,6 +122,10 @@ export async function POST(request: Request) {
     customer = data;
   }
 
+  if (isIntroduction && hasLink(rawText)) {
+    return NextResponse.json({ error: introLinkWarning }, { status: 400 });
+  }
+
   if (isIntroduction && (customer?.status !== "prospect" || customer.archived_at ||
       (customer.lead_stage && customer.lead_stage !== "new") ||
       campaignId || campaignMemberId || opportunityId)) {
@@ -153,7 +157,7 @@ export async function POST(request: Request) {
       return NextResponse.json({error:"این پیام شرایط ارسال دوباره را ندارد."},{status:409});
     }
   }
-  if (body.fromDailyList === true || retryOf) {
+  if (body.fromDailyList === true || retryOf || isIntroduction) {
     const block = await dailySmsSendBlock(supabase, customerId, mobile);
     if (block) return NextResponse.json({ error: block.error }, { status: block.status });
   }
@@ -304,14 +308,16 @@ export async function POST(request: Request) {
     );
   }
 
+  let warning: string | undefined;
   if (providerResult.success && !isIntroduction && !retryOf) {
     const nextFollowupAt = scheduleFollowup
       ? addTehranDaysAtTen(3)
       : null;
-    await supabase.rpc("record_sms_crm_outcome", {
+    const { error: crmError } = await supabase.rpc("record_sms_crm_outcome", {
       p_sms_message_id: pending.id,
       p_next_followup_at: nextFollowupAt,
     });
+    if (crmError) warning = "درخواست پیامک پذیرفته شد، اما ثبت پیگیری کامل نشد. پرونده را بررسی کنید و دوباره پیام نفرستید.";
   }
 
   return NextResponse.json(
@@ -320,6 +326,7 @@ export async function POST(request: Request) {
       messageId: pending.id,
       recId: providerResult.recId,
       status: providerResult.status,
+      warning,
       error: providerResult.success
         ? undefined
         : rejectionMessage,

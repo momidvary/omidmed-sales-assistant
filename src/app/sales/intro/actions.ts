@@ -1,5 +1,6 @@
 "use server";
 
+import { hasLink, introLinkWarning } from "@/lib/sms/follow-up";
 import { revalidatePath } from "next/cache";
 
 import { currentCustomerMatcher, mobilesIn } from "@/lib/prospects/match";
@@ -13,6 +14,7 @@ import { INTRO_SMS_LIMIT, type TemplateResult } from "./intro-copy";
 export async function saveIntroTemplate(_previous: TemplateResult, formData: FormData): Promise<TemplateResult> {
   const rawText = formData.get("message_text");
   const message = typeof rawText === "string" ? rawText.trim() : "";
+  if (hasLink(message)) return { status: "error", text: introLinkWarning };
   if (!message || message.length > INTRO_SMS_LIMIT) {
     return { status: "error", text: "متن پیامک باید بین ۱ تا ۱۵۰۰ نویسه باشد." };
   }

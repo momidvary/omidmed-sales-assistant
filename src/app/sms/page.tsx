@@ -6,9 +6,9 @@ import AutoReceipts from "@/components/sms/auto-receipts";
 import DeliveryStatusRefresh from "@/components/sms/delivery-status-refresh";
 import { createClient } from "@/lib/supabase/server";
 import { readHistory } from "@/lib/supabase/read-history";
-import { deliveryLabel, receiptState, receiptCounts } from "@/lib/sms/receipt";
+import { deliveryLabel, receiptState } from "@/lib/sms/receipt";
 import {
-  failureHint,
+  failureHint, deliveryReport, isBlocked,
   newerContactIds,
   retryAllowed,
   type DeliveryRow,
@@ -70,10 +70,11 @@ export default async function SmsPage({
       ? result.rows.filter((row) => row.source === "prospect_intro")
       : result.rows;
   const newer = newerContactIds(result.rows);
-  const counts = receiptCounts(all);
+  const counts = deliveryReport(all);
   const tabs = [
     ["all", "همه", all.length],
-    ["failed", "نرسیده و ردشده", counts.undelivered + counts.rejected],
+    ["failed", "نرسیده و ردشده", counts.failed],
+    ["blocked", "تبلیغات مسدود", counts.blocked],
     ["unknown", "نامشخص", counts.unknown],
     ["pending", "در انتظار", counts.pending],
     ["delivered", "تحویل به گوشی", counts.delivered],
@@ -81,6 +82,7 @@ export default async function SmsPage({
   const view = tabs.find(([v]) => v === params.view)?.[0] ?? "all";
   const filtered = all.filter((row) => {
     const state = receiptState(row);
+    if (isBlocked(row)) return view === "all" || view === "blocked";
     return (
       view === "all" ||
       (view === "failed"
@@ -195,10 +197,18 @@ export default async function SmsPage({
               </Link>
             ))}
           </nav>
+          {counts.confirmedPercent !== null && (
+            <p className={styles.help}>
+              تحویل تأییدشده از کل درخواست‌های این بازه و گروه
+              {" "}<strong>{new Intl.NumberFormat("fa-IR", { maximumFractionDigits: 2 }).format(counts.confirmedPercent)}٪</strong>
+              {" "}({fa.format(counts.delivered)} از {fa.format(all.length)}).
+              {" "}{fa.format(counts.awaiting)} مورد هنوز نتیجهٔ قطعی ندارند. این موارد را دوباره نفرستید.
+            </p>
+          )}
+          {view === "blocked" && <p className={styles.help}>برای این شماره‌ها دریافت تبلیغات مسدود است. پیام تبلیغاتی را تکرار نکنید.</p>}
           {view === "failed" && (
             <p className={styles.help}>
-              از این تعداد، {fa.format(counts.undelivered)} پیام به مقصد نرسید و{" "}
-              {fa.format(counts.rejected)} درخواست رد شد یا ارسال آن ناموفق بود.
+              فقط پیام‌های واجد شرایط، پس از بررسی متن و تأیید شما امکان یک بار ارسال مجدد دارند.
               برای پیام‌های مربوط به فاکتور، وضعیت فعلی سفارش را در پرونده بررسی
               کنید.
             </p>
@@ -243,7 +253,7 @@ export default async function SmsPage({
                     (customer.status === "prospect" &&
                       (!customer.lead_stage ||
                         customer.lead_stage === "new"))));
-              const allow = match && !recent && retryAllowed(row, now);
+              const allow = !isBlocked(row) && match && !recent && retryAllowed(row, now);
               return (
                 <article
                   key={row.id}
