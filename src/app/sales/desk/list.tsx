@@ -19,9 +19,11 @@ type Card = Row & { hint?: string; link?: string; action?: string };
 
 export default function DeskList({
   rows,
+  newMobile,
   today,
 }: {
   rows: Card[];
+  newMobile: string | null;
   today: string;
 }) {
   const [notice, setNotice] = useState("");
@@ -32,7 +34,20 @@ export default function DeskList({
           {notice}
         </div>
       )}
-      {!rows.length && (
+      {newMobile && (
+        <article className={styles.card}>
+          <div className={styles.head}>
+            <strong>ثبت اولین گفت‌وگو</strong>
+            <bdi dir="ltr">{newMobile}</bdi>
+          </div>
+          <p>
+            پروندهٔ فعالی برای این شماره پیدا نشد. نتیجهٔ گفت‌وگو را انتخاب کنید
+            تا مشتری و پیگیری با هم ثبت شوند. پیامک معرفی ارسال نمی‌شود.
+          </p>
+          <ResultEditor mobile={newMobile} today={today} onSave={setNotice} />
+        </article>
+      )}
+      {!rows.length && !newMobile && (
         <div className={styles.empty}>موردی در این فهرست نیست.</div>
       )}
       {rows.map((row) => (
@@ -56,58 +71,12 @@ function RecordCard({
   today: string;
   onSave: (value: string) => void;
 }) {
-  const [result, choose] = useState<DeskResult | null>(null);
-  const [days, setDays] = useState(1);
-  const [error, setError] = useState("");
-  const [pending, start] = useTransition();
-  const [request, setRequest] = useState("");
-  const next =
-    result &&
-    results[result].days &&
-    days >= 1 &&
-    days <= 365 &&
-    Number.isInteger(days)
-      ? format.format(
-          new Date(Date.parse(today + "T10:00:00+03:30") + days * 86400000),
-        )
-      : null;
   const last = row.last;
   const previous =
     last?.notes === "SMS accepted by provider"
       ? "درخواست پیامک ثبت شد"
       : last?.notes;
   const when = row.date === today ? "امروز" : row.date ? day(row.date) : null;
-
-  function submit(form: FormData) {
-    if (!result || pending) return;
-    form.set("request", request);
-    form.set("customer", row.id);
-    form.set("version", row.updated_at);
-    form.set("result", result);
-    form.set("today", today);
-    setError("");
-    start(async () => {
-      try {
-        const saved = await saveDeskResult(form);
-        if (saved.error) {
-          setError(saved.error);
-          return;
-        }
-        choose(null);
-        onSave(
-          [
-            row.name,
-            results[result].label,
-            next ? "پیگیری " + next : "ثبت شد",
-          ].join(" · "),
-        );
-      } catch {
-        setError(
-          "ارتباط قطع شد. پیش از تلاش دوباره سابقهٔ پرونده را بررسی کنید.",
-        );
-      }
-    });
-  }
 
   return (
     <article className={styles.card}>
@@ -163,109 +132,183 @@ function RecordCard({
         </Link>
         <details>
           <summary>ثبت نتیجه</summary>
-          <div className={styles.outcomes}>
-            {(Object.keys(results) as DeskResult[]).map((id) => (
-              <button
-                key={id}
-                type="button"
-                aria-pressed={id === result}
-                disabled={pending}
-                onClick={() => {
-                  choose(id);
-                  setDays(results[id].days);
-                  setError("");
-                  setRequest(crypto.randomUUID());
-                }}
-              >
-                {results[id].label}
-              </button>
-            ))}
-          </div>
-          {result && (
-            <form
-              className={styles.form}
-              onSubmit={(event) => {
-                event.preventDefault();
-                submit(new FormData(event.currentTarget));
-              }}
-            >
-              <label>
-                روش ارتباط
-                <select
-                  name="channel"
-                  required
-                  defaultValue=""
-                  disabled={pending}
-                >
-                  <option value="" disabled>
-                    انتخاب کنید
-                  </option>
-                  {Object.entries(channels).map(([id, label]) => (
-                    <option key={id} value={id}>
-                      {label}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              {results[result].days > 0 && (
-                <label>
-                  چند روز دیگر؟
-                  <input
-                    type="number"
-                    step={1}
-                    min={1}
-                    max={365}
-                    name="days"
-                    value={days || ""}
-                    required
-                    onChange={(event) => setDays(Number(event.target.value))}
-                    disabled={pending}
-                  />
-                </label>
-              )}
-              <label className={styles.note}>
-                یادداشت اختیاری
-                <input
-                  name="note"
-                  maxLength={500}
-                  placeholder={
-                    result === "stock"
-                      ? "مثلاً ۶۰۰ پک مانده است"
-                      : "کالا یا توضیح مشتری"
-                  }
-                  disabled={pending}
-                />
-              </label>
-              <div className={styles.note}>
-                {result === "decline"
-                  ? "پیگیری و فرصت باز بسته می‌شود و مشتری تا بازگردانی از پیشنهاد پیامک کنار می‌رود."
-                  : result === "bought"
-                    ? "خرید در پیگیری فروش ثبت و فرصت باز بسته می‌شود. فاکتور هلو ایجاد نمی‌شود."
-                    : next
-                      ? `یادآوری در ${next}، ساعت ${persian.format(10)} صبح. پیامکی ارسال نمی‌شود.`
-                      : "از ۱ تا ۳۶۵ روز انتخاب کنید."}
-              </div>
-              {error && (
-                <p role="alert" className={styles.note}>
-                  {error}
-                </p>
-              )}
-              <button className={styles.primary} disabled={pending}>
-                {pending
-                  ? "در حال ثبت…"
-                  : "ثبت «" + results[result].label + "»"}
-              </button>
-              <button
-                type="button"
-                onClick={() => choose(null)}
-                disabled={pending}
-              >
-                انصراف
-              </button>
-            </form>
-          )}
+          <ResultEditor row={row} today={today} onSave={onSave} />
         </details>
       </div>
     </article>
+  );
+}
+
+function ResultEditor({
+  row,
+  mobile,
+  today,
+  onSave,
+}: ({ row: Card; mobile?: never } | { mobile: string; row?: never }) & {
+  today: string;
+  onSave: (value: string) => void;
+}) {
+  const [result, choose] = useState<DeskResult | null>(null);
+  const [days, setDays] = useState(1);
+  const [error, setError] = useState("");
+  const [pending, start] = useTransition();
+  const [request, setRequest] = useState("");
+  const next =
+    result &&
+    results[result].days &&
+    days >= 1 &&
+    days <= 365 &&
+    Number.isInteger(days)
+      ? format.format(
+          new Date(Date.parse(today + "T10:00:00+03:30") + days * 86400000),
+        )
+      : null;
+  function submit(form: FormData) {
+    if (!result || pending) return;
+    form.set("request", request);
+    if (row) {
+      form.set("customer", row.id);
+      form.set("version", row.updated_at);
+    } else {
+      form.set("newMobile", mobile);
+    }
+    form.set("result", result);
+    form.set("today", today);
+    setError("");
+    start(async () => {
+      try {
+        const saved = await saveDeskResult(form);
+        if (saved.error) {
+          setError(saved.error);
+          return;
+        }
+        choose(null);
+        onSave(
+          [
+            row?.name ?? String(form.get("name")),
+            results[result].label,
+            next ? "پیگیری " + next : "ثبت شد",
+          ].join(" · "),
+        );
+      } catch {
+        setError(
+          "ارتباط قطع شد. پیش از تلاش دوباره سابقهٔ پرونده را بررسی کنید.",
+        );
+      }
+    });
+  }
+
+  return (
+    <>
+      <div className={styles.outcomes}>
+        {(Object.keys(results) as DeskResult[])
+          .filter((id) => !!row || id !== "unanswered")
+          .map((id) => (
+            <button
+              key={id}
+              type="button"
+              aria-pressed={id === result}
+              disabled={pending}
+              onClick={() => {
+                choose(id);
+                setDays(results[id].days);
+                setError("");
+                setRequest(crypto.randomUUID());
+              }}
+            >
+              {results[id].label}
+            </button>
+          ))}
+      </div>
+      {result && (
+        <form
+          className={styles.form}
+          onSubmit={(event) => {
+            event.preventDefault();
+            submit(new FormData(event.currentTarget));
+          }}
+        >
+          {!row && (
+            <>
+              <label>
+                نام مشتری یا کلینیک
+                <input
+                  name="name"
+                  required
+                  maxLength={180}
+                  disabled={pending}
+                />
+              </label>
+              <label>
+                شهر (اختیاری)
+                <input name="city" maxLength={100} disabled={pending} />
+              </label>
+            </>
+          )}
+          <label>
+            روش ارتباط
+            <select name="channel" required defaultValue="" disabled={pending}>
+              <option value="" disabled>
+                انتخاب کنید
+              </option>
+              {Object.entries(channels).map(([id, label]) => (
+                <option key={id} value={id}>
+                  {label}
+                </option>
+              ))}
+            </select>
+          </label>
+          {results[result].days > 0 && (
+            <label>
+              چند روز دیگر؟
+              <input
+                type="number"
+                step={1}
+                min={1}
+                max={365}
+                name="days"
+                value={days || ""}
+                required
+                onChange={(event) => setDays(Number(event.target.value))}
+                disabled={pending}
+              />
+            </label>
+          )}
+          <label className={styles.note}>
+            یادداشت اختیاری
+            <input
+              name="note"
+              maxLength={500}
+              placeholder={
+                result === "stock"
+                  ? "مثلاً ۶۰۰ پک مانده است"
+                  : "کالا یا توضیح مشتری"
+              }
+              disabled={pending}
+            />
+          </label>
+          <div className={styles.note}>
+            {result === "decline"
+              ? "پیگیری و فرصت باز بسته می‌شود و مشتری تا بازگردانی از پیشنهاد پیامک کنار می‌رود."
+              : result === "bought"
+                ? "خرید در پیگیری فروش ثبت و فرصت باز بسته می‌شود. فاکتور هلو ایجاد نمی‌شود."
+                : next
+                  ? `یادآوری در ${next}، ساعت ${persian.format(10)} صبح. پیامکی ارسال نمی‌شود.`
+                  : "از ۱ تا ۳۶۵ روز انتخاب کنید."}
+          </div>
+          {error && (
+            <p role="alert" className={styles.note}>
+              {error}
+            </p>
+          )}
+          <button className={styles.primary} disabled={pending}>
+            {pending ? "در حال ثبت…" : "ثبت «" + results[result].label + "»"}
+          </button>
+          <button type="button" onClick={() => choose(null)} disabled={pending}>
+            انصراف
+          </button>
+        </form>
+      )}
+    </>
   );
 }

@@ -84,6 +84,7 @@ export default function SingleSmsComposer({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           customerId,
+          expectedMobile: customerId ? phone : undefined,
           mobile: customerId ? undefined : manualMobile,
           text,
           source,

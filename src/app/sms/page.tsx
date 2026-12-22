@@ -8,13 +8,12 @@ import { createClient } from "@/lib/supabase/server";
 import { readHistory } from "@/lib/supabase/read-history";
 import { deliveryLabel, receiptState } from "@/lib/sms/receipt";
 import {
-  failureHint, deliveryReport, isBlocked,
+  failureHint, deliveryReport, isBlocked, receiptAudit, receiptGroup, receiptSince,
   newerContactIds,
   retryAllowed,
   type DeliveryRow,
 } from "@/lib/sms/follow-up";
 import { normalizeIranMobile } from "@/lib/sms/melipayamak";
-import { tehranDateKey } from "@/lib/finance/metrics";
 import SmsCenter from "./sms-center";
 import Retry from "./retry";
 import styles from "./sms.module.css";
@@ -33,7 +32,7 @@ const sources: Record<string, string> = {
   accounting: "حسابداری",
   campaign: "کمپین",
 };
-type Params = { page?: string; range?: string; view?: string; scope?: string };
+type Params = { page?: string; range?: string; view?: string; scope?: string; receipt?: string };
 const pageSize = 30;
 const fields =
   "id,customer_id,source,mode,recipient,provider_rec_id,request_success,provider_status,delivery_status,created_at,retry_of";
@@ -50,13 +49,8 @@ export default async function SmsPage({
     params.range === "today" || params.range === "week" ? params.range : "all";
   const scope = params.scope === "intro" ? "intro" : "all";
   const now = new Date().getTime();
-  const day = tehranDateKey(new Date(now));
-  const since =
-    range === "today"
-      ? day + "T00:00:00+03:30"
-      : range === "week"
-        ? new Date(now - 7 * 86400000).toISOString()
-        : null;
+  const receipt = params.receipt === "tracked" || params.receipt === "missing" ? params.receipt : "all";
+  const since = receiptSince(range, now);
   const result = await readHistory<DeliveryRow>((from, to) => {
     const q = supabase.from("sms_messages").select(fields);
     if (since) q.gte("created_at", since);
@@ -65,10 +59,12 @@ export default async function SmsPage({
       .order("id")
       .range(from, to);
   });
-  const all =
+  const scoped =
     scope === "intro"
       ? result.rows.filter((row) => row.source === "prospect_intro")
       : result.rows;
+  const audit = receiptAudit(scoped);
+  const all = receipt === "all" ? scoped : scoped.filter(r => receiptGroup(r) === receipt);
   const newer = newerContactIds(result.rows);
   const counts = deliveryReport(all);
   const tabs = [
@@ -123,7 +119,7 @@ export default async function SmsPage({
   const error = result.error || customers.error || texts.error;
   const href = (changes: Params) =>
     "/sms?" +
-    new URLSearchParams({ range, scope, view, ...changes }).toString();
+    new URLSearchParams({ range, scope, view, receipt, ...changes }).toString();
   return (
     <AppShell
       active="sms"
@@ -184,6 +180,18 @@ export default async function SmsPage({
         </p>
       ) : (
         <>
+          <div className={styles.tools}>
+            <nav aria-label="شناسهٔ پیگیری">
+              {([
+                ["all", "کل درخواست‌ها", scoped.length],
+                ["tracked", "شناسه‌دار", audit.tracked],
+                ["missing", "نامشخص بدون شناسه", audit.missing],
+              ] as const).map(([v,label,total]) => (
+                <Link key={v} aria-current={receipt === v ? "page" : undefined}
+                  href={href({ receipt: v, view: "all" })}>{label} · {fa.format(total)}</Link>
+              ))}
+            </nav>
+          </div>
           <nav className={styles.stats} aria-label="وضعیت تحویل">
             {tabs.map(([v, label, n]) => (
               <Link
@@ -197,12 +205,11 @@ export default async function SmsPage({
               </Link>
             ))}
           </nav>
-          {counts.confirmedPercent !== null && (
+          {(counts.awaiting > 0 || (receipt !== "missing" && audit.tracked > 0)) && (
             <p className={styles.help}>
-              تحویل تأییدشده از کل درخواست‌های این بازه و گروه
-              {" "}<strong>{new Intl.NumberFormat("fa-IR", { maximumFractionDigits: 2 }).format(counts.confirmedPercent)}٪</strong>
-              {" "}({fa.format(counts.delivered)} از {fa.format(all.length)}).
-              {" "}{fa.format(counts.awaiting)} مورد هنوز نتیجهٔ قطعی ندارند. این موارد را دوباره نفرستید.
+              {receipt !== "missing" && audit.tracked > 0 && <>از {fa.format(audit.tracked)} پیام شناسه‌دار این بازه، تحویل {fa.format(audit.delivered)} مورد تأیید شده است. </>}
+              {receipt !== "tracked" && audit.missing > 0 && <>وضعیت {fa.format(audit.missing)} پیام بدون شناسه از داخل برنامه قابل استعلام نیست. </>}
+              {counts.awaiting > 0 && <>برای {fa.format(counts.awaiting)} مورد در این فهرست نتیجهٔ قطعی نداریم. دوباره نفرستید.</>}
             </p>
           )}
           {view === "blocked" && <p className={styles.help}>برای این شماره‌ها دریافت تبلیغات مسدود است. پیام تبلیغاتی را تکرار نکنید.</p>}
@@ -213,7 +220,7 @@ export default async function SmsPage({
               کنید.
             </p>
           )}
-          {view === "unknown" && (
+          {(view === "unknown" || receipt === "missing") && (
             <p className={styles.help}>
               نداشتن شناسه به معنی نرسیدن نیست. در پنل ملی پیامک از «پیام‌ها ←
               ارسالی» شماره و ساعت را جست‌وجو کنید. اگر رکورد وجود ندارد،
@@ -222,7 +229,7 @@ export default async function SmsPage({
           )}
           <details className={styles.sendCard}>
             <summary>ارسال تکی یا تست اتصال و بررسی دستی گزارش‌ها</summary>
-            <SmsCenter />
+            <SmsCenter key={range + scope + receipt} range={range} introductions={scope === "intro"} showRefresh={receipt !== "missing" && counts.pending > 0} />
           </details>
           <section className={styles.history}>
             <header>

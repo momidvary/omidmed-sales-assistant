@@ -6,9 +6,10 @@ import { createClient } from "@/lib/supabase/server";
 import { readHistory } from "@/lib/supabase/read-history";
 import { getTeamContext } from "@/lib/team";
 import { tehranDateKey } from "@/lib/finance/metrics";
-import { deliveryReport } from "@/lib/sms/follow-up";
+import { deliveryReport, receiptAudit } from "@/lib/sms/follow-up";
 import {
   makeDesk,
+  deskMobile,
   matchesPerson,
   type Last,
   type Person,
@@ -43,7 +44,7 @@ export default async function SellerDesk({
       db
         .from("customers")
         .select(
-          "id,name,phone,city,status,next_followup_at,updated_at,daily_sms_hidden_through",
+          "id,name,phone,normalized_phone,city,status,next_followup_at,updated_at,daily_sms_hidden_through",
         )
         .eq("owner_id", team.ownerId)
         .is("archived_at", null)
@@ -54,7 +55,9 @@ export default async function SellerDesk({
     readHistory<Last>((from, to) =>
       db
         .from("followups")
-        .select("customer_id,followup_at,notes,channel,outcome,desk_result")
+        .select(
+          "customer_id,followup_at,next_followup_at,notes,channel,outcome,desk_result",
+        )
         .eq("owner_id", team.ownerId)
         .order("followup_at")
         .order("id")
@@ -88,6 +91,7 @@ export default async function SellerDesk({
     (m) => Date.parse(m.created_at) >= now.getTime() - 7 * 86400000,
   );
   const report = deliveryReport(week);
+  const intro = receiptAudit(week.filter((m) => m.source === "prospect_intro"));
   const rows = makeDesk(
     customers.rows,
     history.rows,
@@ -207,7 +211,10 @@ export default async function SellerDesk({
         <section className={styles.banner}>
           <div>
             <h2>پیام تازه دارید؟</h2>
-            <p>با نام یا شماره، مشتری را پیدا کنید و پاسخ او را ثبت کنید.</p>
+            <p>
+              با نام یا شماره جست‌وجو کنید. برای ثبت مشتری جدید، شمارهٔ کامل
+              موبایل را وارد کنید.
+            </p>
           </div>
           <form action={path} className={styles.search}>
             <input
@@ -257,6 +264,12 @@ export default async function SellerDesk({
           <Link prefetch={false} href="/sms?view=delivered&range=week">
             تحویل تأییدشده {format.format(report.delivered)}
           </Link>
+          <Link
+            prefetch={false}
+            href="/sms?range=week&scope=intro&receipt=missing"
+          >
+            معرفی بدون شناسه {format.format(intro.missing)}
+          </Link>
         </aside>
         <div className={styles.title}>
           <div>
@@ -287,6 +300,8 @@ export default async function SellerDesk({
           )}
         </div>
         <DeskList
+          key={current.key + q + page}
+          newMobile={q && !current.items.length ? deskMobile(q) : null}
           today={today}
           rows={current.items.slice((page - 1) * size, page * size)}
         />

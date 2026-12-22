@@ -5,7 +5,7 @@ import AppShell from "@/components/app-shell";
 import SingleSmsComposer from "@/components/sms/single-sms-composer";
 import DeliveryStatusRefresh from "@/components/sms/delivery-status-refresh";
 import AutoReceipts from "@/components/sms/auto-receipts";
-import { deliveryReport } from "@/lib/sms/follow-up";
+import { deliveryReport, receiptAudit } from "@/lib/sms/follow-up";
 import { deliveryLabel, receiptState } from "@/lib/sms/receipt";
 
 import { tehranDateKey } from "@/lib/finance/metrics";
@@ -111,6 +111,7 @@ export default async function ProspectIntroductions({ searchParams }: {
   const todayRows = introductions.rows.filter(row => row.source === "prospect_intro" &&
     tehranDateKey(new Date(row.created_at)) === today);
   const stats = deliveryReport(todayRows);
+  const audit = receiptAudit(todayRows);
   const notMessaged = inProvince.filter(lead => !contacted(lead));
   const queue = readyLeads(pool, province);
   const waitingPages = Math.max(1, Math.ceil(queue.length / waitingPageSize));
@@ -192,10 +193,13 @@ export default async function ProspectIntroductions({ searchParams }: {
               <span>تبلیغات مسدود <b>{number.format(stats.blocked)}</b></span>
               <span>نامشخص <b>{number.format(stats.unknown)}</b></span>
             </div>
-            {stats.confirmedPercent !== null && <p className={styles.hint}>تحویل تأییدشده از کل درخواست‌ها {new Intl.NumberFormat("fa-IR",{maximumFractionDigits:2}).format(stats.confirmedPercent)}٪ · {number.format(stats.awaiting)} مورد هنوز نتیجهٔ قطعی ندارند.</p>}
-            {stats.unknown > 0 && <p className={styles.hint}>برای موارد بدون شناسه، گزارش ارسال را در پنل ملی پیامک بررسی کنید. دوباره پیام ندهید.</p>}
+            <p className={styles.hint}>
+              <Link href="/sms?scope=intro&range=today&receipt=tracked">معرفی‌های شناسه‌دار امروز · {number.format(audit.tracked)}</Link>
+              {audit.missing > 0 && <> · <Link href="/sms?scope=intro&range=today&receipt=missing">بدون شناسه و نیازمند بررسی پنل · {number.format(audit.missing)}</Link></>}
+            </p>
+            {stats.awaiting > 0 && <p className={styles.hint}>برای {number.format(stats.awaiting)} مورد هنوز نتیجهٔ قطعی نداریم. دوباره پیام ندهید.</p>}
           </div>
-          <DeliveryStatusRefresh introductions />
+          {stats.pending > 0 && <DeliveryStatusRefresh introductions range="today" />}
         </section>
       )}
       {failed ? (

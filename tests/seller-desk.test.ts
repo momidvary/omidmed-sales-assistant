@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { makeDesk, matchesPerson, parseDeskInput, type Person, type Last } from "../src/lib/sales/desk";
+import { deskMobile, makeDesk, matchesPerson, parseDeskInput, type Person, type Last } from "../src/lib/sales/desk";
 import { deliveryReport, failureHint, hasLink, retryAllowed, withoutLinks, type DeliveryRow } from "../src/lib/sms/follow-up";
 import { readyLeads } from "../src/app/sales/intro/queue";
 
@@ -69,4 +69,29 @@ test("the two sales pages share a deduplicated ready queue, with no daily sendin
   const queued = readyLeads({leads,buyersByProvince:new Map(),contacted:()=>false,failed:false,
     introductions:{rows:[],error:false}});
   assert.deepEqual(queued.map(r=>r.id),["manual","customer"]);
+});
+
+test("new conversations require one complete mobile and find existing imported numbers", () => {
+  for (const q of ["+۹۸ ۹۱۲ ۰۰۰ ۰۰۰۰", "00989120000000", "۰۹۱۲-۰۰۰۰۰۰۰","٩١٢٠٠٠٠٠٠٠"]) {
+    assert.equal(deskMobile(q),person.phone);
+    assert.equal(matchesPerson(person,q),true);
+    assert.equal(matchesPerson({...person,phone:"021-55555555 | +98 912 000 0000"},q),true);
+    assert.equal(matchesPerson({...person,phone:null,normalized_phone:person.phone},q),true);
+  }
+  for(const q of ["", "02111111111", "0912", "id:09120000000", "09120000000/09121234567", "091200000000"])
+    assert.equal(deskMobile(q), null);
+});
+
+test("an SMS receipt after a promise cannot erase the seller's reminder or revive a closed one",()=>{
+  const promise = {...reply,next_followup_at:person.next_followup_at};
+  const ack:Last = {...reply,desk_result:null,notes:"SMS accepted by provider",followup_at:"2026-12-19T13:00:00Z"};
+  const pending = {...sms,source:"customer",created_at:ack.followup_at};
+  const row=makeDesk([person],[promise,ack],[],[pending],day)[0];
+  assert.equal(row.due,true);
+  assert.equal(row.promise,true);
+  assert.equal(row.last,promise);
+  assert.equal(row.sent,pending);
+  assert.equal(makeDesk([{...person,next_followup_at:null}],[promise,ack],[],[pending],day)[0].due,false);
+  const closed:Last={...ack,channel:"whatsapp",notes:"خرید",desk_result:"bought"};
+  assert.equal(makeDesk([person],[promise,closed,ack],[],[pending],day)[0].promise,false);
 });

@@ -1,3 +1,5 @@
+import { matchesConfirmedMobile } from "@/lib/sms/follow-up";
+import { getTeamContext } from "@/lib/team";
 import { dailySmsSendBlock } from "@/lib/sms/daily-dismissals";
 import { NextResponse } from "next/server";
 
@@ -29,6 +31,10 @@ export async function POST(request: Request) {
   if (authError || !auth.user) {
     return NextResponse.json({ error: "ابتدا وارد برنامه شو." }, { status: 401 });
   }
+
+  const team = await getTeamContext();
+  if (!team || team.role === "packer")
+    return NextResponse.json({error:"دسترسی ارسال پیامک ندارید."}, {status:403});
 
   let body: Record<string, unknown>;
   try {
@@ -64,7 +70,8 @@ export async function POST(request: Request) {
 
   const { data: customer, error: customerError } = await supabase
     .from("customers")
-    .select("id,phone,holo_balance_amount,holo_balance_status")
+    .select("id,phone,status,archived_at,holo_balance_amount,holo_balance_status")
+    .eq("owner_id", team.ownerId)
     .eq("id", customerId)
     .single();
   if (customerError || !customer) {
@@ -108,7 +115,12 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "شماره موبایل این مشتری معتبر نیست." }, { status: 400 });
   }
 
+  if (!matchesConfirmedMobile(body.expectedMobile, mobile)) {
+    return NextResponse.json({error:"شمارهٔ پرونده تغییر کرده است. صفحه را تازه و شماره را دوباره بررسی کنید."}, {status:409});
+  }
   if (body.fromDailyList === true) {
+    if (customer.archived_at || customer.status === "lost")
+      return NextResponse.json({error:"پرونده دیگر در دسترس فروش نیست. فهرست را تازه کنید."}, {status:409});
     const block = await dailySmsSendBlock(supabase, customerId, mobile);
     if (block) return NextResponse.json({ error: block.error }, { status: block.status });
   }
@@ -139,7 +151,7 @@ export async function POST(request: Request) {
       return NextResponse.json(
         existing.request_success
           ? { success: true, duplicate: true }
-          : { error: "این درخواست قبلاً ثبت شده است؛ برای جلوگیری از پیام تکراری دوباره ارسال نشد." },
+          : { duplicate: true, error: "این درخواست قبلاً ثبت شده است؛ برای جلوگیری از پیام تکراری دوباره ارسال نشد." },
         { status: existing.request_success ? 200 : 409 },
       );
     }

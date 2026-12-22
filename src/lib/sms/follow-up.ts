@@ -1,3 +1,4 @@
+import { tehranDateKey } from "../finance/metrics";
 import { receiptCounts, receiptState, validReceipt, type SmsReceipt } from "./receipt";
 import { normalizeIranMobile } from "./melipayamak";
 
@@ -126,3 +127,28 @@ export function deliveryReport(rows: DeliveryRow[]) {
 }
 
 export const introLinkWarning = "برای معرفی، لینک را حذف کنید و شمارهٔ واتس‌اپ را بنویسید. مجوز ارسال لینک روی این خط تأیید نشده است.";
+
+export type ReceiptRange = "today" | "week" | "all";
+
+export function receiptSince(range: ReceiptRange, now = Date.now()) {
+  if (range === "today") return tehranDateKey(new Date(now)) + "T00:00:00+03:30";
+  if (range === "week") return new Date(now - 7 * 86400000).toISOString();
+  return null;
+}
+
+// A rejected request without an id has a known result. Only unresolved
+// messages without a usable id need a manual check in the provider panel.
+export function receiptGroup(row: SmsReceipt) {
+  if (validReceipt(row.provider_rec_id)) return "tracked";
+  return receiptState(row) === "unknown" ? "missing" : "other";
+}
+
+export function receiptAudit(rows: SmsReceipt[]) {
+  const tracked = rows.filter(r => receiptGroup(r) === "tracked");
+  const missing = rows.filter(r => receiptGroup(r) === "missing").length;
+  return { tracked: tracked.length, delivered: receiptCounts(tracked).delivered, missing };
+}
+
+export function matchesConfirmedMobile(expected: unknown, current: string | null) {
+  return typeof expected === "string" && !!current && normalizeIranMobile(expected) === current;
+}

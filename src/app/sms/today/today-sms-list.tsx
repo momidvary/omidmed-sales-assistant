@@ -252,6 +252,7 @@ export default function TodaySmsList({
           pattern: "followup",
           customerId: target.customerId,
           fromDailyList: true,
+          expectedMobile: target.phone,
           values: { name: target.greeting.slice(0, 40), contact: contact.trim() },
           clientRequestId: requestIds.current[target.customerId],
         });
@@ -261,6 +262,7 @@ export default function TodaySmsList({
         reply = await postJson("/api/sms/send", {
           customerId: target.customerId,
           fromDailyList: true,
+          expectedMobile: target.phone,
           text,
           source: "customer",
           marketing: true,

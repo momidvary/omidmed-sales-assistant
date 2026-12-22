@@ -55,4 +55,62 @@ begin
     raise exception 'other team accepted';
   exception when no_data_found then null; end;
 end; $$;
+set local request.jwt.claim.sub = '30000000-0000-4000-8000-000000000002';
+do $$
+declare
+  person uuid;
+  message_id uuid;
+  reminder timestamptz;
+  request uuid := gen_random_uuid();
+begin
+  person := public.record_desk_inbound(request,'09121234567','New client','تهران','واتس‌اپ','price','whatsapp',1,'پد');
+  if not exists (
+    select from public.customers c join public.followups f on f.customer_id=c.id
+    where c.id=person and c.owner_id='30000000-0000-4000-8000-000000000001'
+      and c.lead_stage='quoted' and c.status='prospect' and f.desk_result='price'
+      and f.created_by=auth.uid() and (c.next_followup_at at time zone 'Asia/Tehran')::date=
+         (now() at time zone 'Asia/Tehran')::date+1
+  ) or not exists(select from public.sales_opportunities where customer_id=person and status='open')
+    or exists(select from public.prospect_intro_eligible where id=person)
+    or exists(select from public.sms_messages where customer_id=person)
+    then raise exception 'inbound first response lost'; end if;
+  -- A separate sale without a quote: a later provider acknowledgment must
+  -- neither replace a promised date with the default nor clear it.
+  person := public.record_desk_inbound(gen_random_uuid(),'09121234009','Promised',null,'تلفن','promise','phone',8,'fixture');
+  select next_followup_at into reminder from public.customers where id=person;
+  if reminder is null then raise exception 'missing promise'; end if;
+  insert into public.sms_messages(customer_id,recipient,source,sender,message_text,request_success,delivery_status)
+    values (person,'09121234009','customer','test','test',true,'accepted') returning id into message_id;
+  perform public.record_sms_crm_outcome(message_id,now()+interval '3 days');
+  if (select next_followup_at from public.customers where id=person) is distinct from reminder
+    or not exists(select from public.followups where customer_id=person and channel='sms' and next_followup_at=reminder)
+    then raise exception 'promise moved by SMS'; end if;
+  insert into public.sms_messages(customer_id,recipient,source,sender,message_text,request_success,delivery_status)
+    values (person,'09121234009','customer','test','test2',true,'accepted') returning id into message_id;
+  perform public.record_sms_crm_outcome(message_id,null);
+  if (select next_followup_at from public.customers where id=person) is distinct from reminder
+    then raise exception 'promise cleared by SMS'; end if;
+  begin
+    perform public.record_desk_inbound(gen_random_uuid(),'09121234567','duplicate',null,'sms','later','sms',5,null);
+    raise exception 'duplicate mobile accepted';
+  exception when unique_violation then null; end;
+  insert into public.customers(name,phone,archived_at) values ('old','02112345678 | +۹۸ ۹۱۲ ۳۴۵ ۶۷۸۹',now());
+  begin
+    perform public.record_desk_inbound(gen_random_uuid(),'09123456789','duplicate',null,'sms','price','sms',1,null);
+    raise exception 'archived contact duplicated';
+  exception when unique_violation then null; end;
+  begin
+    perform public.record_desk_inbound(gen_random_uuid(),'09120000008','bad',null,'sms','price','sms',0,null);
+    raise exception 'invalid interval accepted';
+  exception when invalid_parameter_value then null; end;
+  if exists(select from public.customers where phone='09120000008') then raise exception 'partial save'; end if;
+  perform set_config('request.jwt.claims','{"app_metadata":{"workshop_only":true}}',true);
+  begin
+    perform public.record_desk_inbound(gen_random_uuid(),'09120000009','bad',null,'sms','price','sms',1,null);
+    raise exception 'workshop inbound write';
+  exception when insufficient_privilege then null; end;
+  perform set_config('request.jwt.claims','{}',true);
+  perform set_config('request.jwt.claim.sub','30000000-0000-4000-8000-000000000003',true);
+  perform public.record_desk_inbound(gen_random_uuid(),'09121234567','other business',null,'sms','later','sms',3,null);
+end; $$;
 rollback;
