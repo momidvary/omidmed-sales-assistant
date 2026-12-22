@@ -1,3 +1,5 @@
+import { mobilesIn } from "../prospects/match";
+import { normalizeIranMobile } from "../sms/melipayamak";
 import { normalizeSearchText } from "../search/normalize";
 import { tehranDateKey } from "../finance/metrics";
 import { receiptState, type SmsReceipt } from "../sms/receipt";
@@ -56,6 +58,7 @@ export type Person = {
   id: string;
   name: string;
   phone: string | null;
+  normalized_phone?: string | null;
   city: string | null;
   status: string;
   next_followup_at: string | null;
@@ -65,6 +68,7 @@ export type Person = {
 export type Last = {
   customer_id: string;
   followup_at: string;
+  next_followup_at?: string | null;
   notes: string | null;
   channel: string;
   outcome: string;
@@ -97,14 +101,28 @@ function key(text: string) {
     .replace(/[\s\u200c()+-]/g, "");
 }
 
+export function deskMobile(query: string) {
+  const clean = normalizeSearchText(query).replace(/[\s\u200c()–.-]/g, "");
+  return /^(?:\+98|0098|98|0)?9\d{9}$/.test(clean)
+    ? normalizeIranMobile(clean)
+    : null;
+}
+
 export function matchesPerson(person: Person, query: string) {
+  const mobile = deskMobile(query);
+  if (mobile)
+    return (
+      mobilesIn(person.phone).includes(mobile) ||
+      mobilesIn(person.normalized_phone).includes(mobile)
+    );
   const q = key(query);
   return Boolean(
     q && (key(person.name).includes(q) || key(person.phone ?? "").includes(q)),
   );
 }
 
-// Histories are ordered oldest first. Only the latest event controls the reminder.
+// Histories are ordered oldest first. Provider acknowledgements describe the
+// last SMS, but do not supersede a salesperson's still active appointment.
 export function makeDesk(
   people: Person[],
   history: Last[],
@@ -113,6 +131,13 @@ export function makeDesk(
   today: string,
 ): Row[] {
   const lastById = new Map(history.map((f) => [f.customer_id, f]));
+  const lastHuman = new Map(
+    history
+      .filter(
+        (f) => f.channel !== "sms" || f.notes !== "SMS accepted by provider",
+      )
+      .map((f) => [f.customer_id, f]),
+  );
   const quoteById = new Map(opportunities.map((q) => [q.customer_id, q]));
   const smsById = new Map(
     messages
@@ -126,7 +151,12 @@ export function makeDesk(
   );
   return people
     .map((person) => {
-      const last = lastById.get(person.id);
+      const decision = lastHuman.get(person.id);
+      const activeDecision =
+        decision?.desk_result &&
+        decision.next_followup_at &&
+        decision.next_followup_at === person.next_followup_at;
+      const last = activeDecision ? decision : lastById.get(person.id);
       const quote = quoteById.get(person.id);
       const sent = smsById.get(person.id);
       const promise = last?.desk_result === "promise";
@@ -140,6 +170,7 @@ export function makeDesk(
         Date.parse(last.followup_at) >= Date.parse(sent.created_at);
       const uncertain =
         sent &&
+        !activeDecision &&
         !manual &&
         receiptState(sent) !== "delivered" &&
         !quote &&

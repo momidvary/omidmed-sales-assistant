@@ -3,7 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
 import { getTeamContext } from "@/lib/team";
-import { parseDeskInput } from "@/lib/sales/desk";
+import { channels, deskMobile, parseDeskInput } from "@/lib/sales/desk";
 import { tehranDateKey } from "@/lib/finance/metrics";
 
 const uuid = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
@@ -11,6 +11,9 @@ const uuid = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
 export async function saveDeskResult(form: FormData) {
   const value = (key: string) => String(form.get(key) ?? "").trim();
   const id = value("customer");
+  const mobile = deskMobile(value("newMobile"));
+  const name = value("name");
+  const city = value("city");
   const request = value("request");
   const input = parseDeskInput(
     value("result"),
@@ -20,26 +23,48 @@ export async function saveDeskResult(form: FormData) {
   );
   if (
     !input ||
-    !uuid.test(id) ||
-    !uuid.test(request) ||
-    !Number.isFinite(Date.parse(value("version")))
+    (form.has("newMobile")
+      ? !mobile ||
+        !!id ||
+        !name ||
+        name.length > 180 ||
+        city.length > 100 ||
+        input.result === "unanswered"
+      : !uuid.test(id) || !Number.isFinite(Date.parse(value("version")))) ||
+    !uuid.test(request)
   ) {
-    return { error: "نتیجه، روش ارتباط و روز پیگیری را بررسی کنید." };
+    return { error: "مشخصات، نتیجه، روش ارتباط و روز پیگیری را بررسی کنید." };
   }
   const team = await getTeamContext();
   if (!team || team.role === "packer") return { error: "دسترسی فروش ندارید." };
   if (value("today") !== tehranDateKey(new Date()))
     return { error: "روز عوض شده است. صفحه را تازه کنید." };
   const db = await createClient();
-  const { data, error } = await db.rpc("record_desk_result", {
+  const args = {
     p_request: request,
-    p_customer: id,
-    p_version: value("version"),
     p_result: input.result,
     p_channel: input.channel,
     p_days: input.days,
     p_note: input.note,
-  });
+  };
+  const { data, error } = mobile
+    ? await db.rpc("record_desk_inbound", {
+        ...args,
+        p_mobile: mobile,
+        p_name: name,
+        p_city: city,
+        p_via: channels[value("channel") as keyof typeof channels],
+      })
+    : await db.rpc("record_desk_result", {
+        ...args,
+        p_customer: id,
+        p_version: value("version"),
+      });
+  if (mobile && error?.code === "23505")
+    return {
+      error:
+        "این شماره قبلاً ثبت شده است. جست‌وجو را تازه کنید یا پرونده‌های بایگانی و ازدست‌رفته را ببینید.",
+    };
   if (error || !data)
     return {
       error:
@@ -57,7 +82,7 @@ export async function saveDeskResult(form: FormData) {
     "/customers",
     "/reports",
     "/reports/sales-coverage",
-    `/customers/${id}`,
+    `/customers/${mobile ? data : id}`,
   ])
     revalidatePath(path);
   return { error: null };

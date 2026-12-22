@@ -66,6 +66,9 @@ export default function PatternSmsButtons({
   const [loading, setLoading] = useState(false);
   const [result, setResult] = useState<{ ok: boolean; text: string } | null>(null);
   const requestId = useRef<string | null>(null);
+  const [submitted, setSubmitted] = useState<Set<string>>(new Set());
+  const draft = JSON.stringify([customerId, phone, active?.key, values]);
+  const locked = submitted.has(draft);
 
   if (!patterns.length) {
     if (compact) return null;
@@ -115,7 +118,7 @@ export default function PatternSmsButtons({
   }
 
   async function send() {
-    if (!active) return;
+    if (!active || loading || locked) return;
     setLoading(true);
     setResult(null);
     requestId.current ??= crypto.randomUUID();
@@ -125,17 +128,33 @@ export default function PatternSmsButtons({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           customerId,
+          expectedMobile: customerId ? phone : undefined,
           pattern: active.key,
           values,
           clientRequestId: requestId.current,
         }),
       });
-      const data = (await response.json().catch(() => ({}))) as { error?: string };
+      const data = (await response.json()) as {
+        error?: string; success?: boolean; recId?: string; warning?: string; duplicate?: boolean;
+      };
+      if (response.status === 504 || data.duplicate)
+        setSubmitted(current => new Set(current).add(draft));
       if (!response.ok) throw new Error(data.error || "ارسال پیامک انجام نشد.");
-      setResult({ ok: true, text: "پیامک از خط خدماتی ارسال شد." });
+      if (!data.success) throw new Error("نتیجهٔ درخواست مشخص نیست. تاریخچه را بررسی کنید.");
+      setSubmitted(current => new Set(current).add(draft));
+      setResult({ ok: true, text: data.warning || (data.duplicate
+        ? "این درخواست قبلاً ثبت شده است. تاریخچه را بررسی کنید."
+        : data.recId
+          ? "ملی پیامک درخواست را پذیرفت. برای بررسی تحویل به گوشی، تاریخچهٔ پیامک‌ها را ببینید."
+          : "شناسهٔ پیگیری نداریم. نتیجه را در پنل بررسی کنید و دوباره نفرستید.") });
       requestId.current = null;
     } catch (caught) {
-      setResult({ ok: false, text: caught instanceof Error ? caught.message : "ارسال پیامک انجام نشد." });
+      if (caught instanceof TypeError || caught instanceof SyntaxError) {
+        setSubmitted(current => new Set(current).add(draft));
+        setResult({ ok: false, text: "نتیجهٔ درخواست مشخص نیست. تاریخچه را بررسی کنید و دوباره نفرستید." });
+      } else {
+        setResult({ ok: false, text: caught instanceof Error ? caught.message : "ارسال پیامک انجام نشد." });
+      }
     } finally {
       setLoading(false);
     }
@@ -157,7 +176,7 @@ export default function PatternSmsButtons({
             type="button"
             className={`${styles.button} ${active?.key === pattern.key ? styles.buttonActive : ""}`}
             onClick={() => (active?.key === pattern.key ? setActive(null) : open(pattern))}
-            disabled={!phone}
+            disabled={!phone || loading}
             title={phone ? pattern.description : "شماره موبایل مشتری ثبت نشده است"}
           >
             {pattern.button}
@@ -211,10 +230,10 @@ export default function PatternSmsButtons({
           ) : null}
 
           <div className={styles.actions}>
-            <button className={styles.send} type="button" onClick={send} disabled={loading || Boolean(settledInvoice)}>
-              {loading ? "در حال ارسال…" : `ارسال به ${phone}`}
+            <button className={styles.send} type="button" onClick={send} disabled={loading || locked || Boolean(settledInvoice)}>
+              {loading ? "در حال ارسال…" : locked ? "درخواست تکراری" : `ارسال به ${phone}`}
             </button>
-            <button className={styles.cancel} type="button" onClick={() => setActive(null)}>
+            <button className={styles.cancel} disabled={loading} type="button" onClick={() => setActive(null)}>
               انصراف
             </button>
           </div>

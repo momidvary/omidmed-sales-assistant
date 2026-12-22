@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
+  receiptSince, receiptAudit, receiptGroup, matchesConfirmedMobile,
   retryAllowed,
   newerContactIds,
   hasLink,
@@ -246,4 +247,31 @@ test("panel check only calls read methods, never returns keys, raw reports or cr
     JSON.stringify(result),
     /test-private|92111|09120000000|سلام/,
   );
+});
+
+test("receipt audit keeps missing ids apart from a refusal and a confirmed delivery", () => {
+  const unknown = {...base,delivery_status:"accepted",provider_rec_id:null};
+  const refused = {...unknown, request_success:false,delivery_status:"rejected"};
+  const delivered = {...base,delivery_status:"delivered"};
+  const pending = {...base,delivery_status:"accepted"};
+  const malformed = {...unknown,provider_rec_id:"100"};
+  assert.equal(receiptGroup(refused),"other");
+  assert.equal(receiptGroup(malformed),"missing");
+  assert.equal(receiptGroup(unknown),"missing");
+  assert.equal(receiptGroup(pending),"tracked");
+  assert.deepEqual(receiptAudit([unknown,refused,base,delivered,pending,malformed]), {tracked:3,delivered:1,missing:2});
+  assert.equal(retryAllowed(unknown,now),false);
+  assert.equal(retryAllowed(malformed,now),false);
+});
+test("manual refresh and displayed date filters use Tehran midnight and the same week",()=>{
+  const midnight = Date.parse("2026-12-20T20:30:00Z");
+  assert.equal(receiptSince("today",midnight-1),"2026-12-20T00:00:00+03:30");
+  assert.equal(receiptSince("today",midnight),"2026-12-21T00:00:00+03:30");
+  assert.equal(receiptSince("week",midnight),"2026-12-13T20:30:00.000Z");
+  assert.equal(receiptSince("all",midnight),null);
+});
+test("send target is the exact normalized number confirmed in the seller's UI",()=>{
+  assert.equal(matchesConfirmedMobile("+۹۸۹۱۲-۰۰۰۰۰۰۰",base.recipient),true);
+  for(const val of [null,undefined,"","09120000001",false]) assert.equal(matchesConfirmedMobile(val,base.recipient),false);
+  assert.equal(matchesConfirmedMobile("",null),false);
 });

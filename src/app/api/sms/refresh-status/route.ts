@@ -4,6 +4,7 @@ import { createClient } from "@/lib/supabase/server";
 import { checkSingleDelivery } from "@/lib/sms/melipayamak-delivery";
 import { deliveryLabel, validReceipt } from "@/lib/sms/receipt";
 import { pollRecentReceipts } from "@/lib/sms/poll";
+import { receiptSince } from "@/lib/sms/follow-up";
 import { getTeamContext } from "@/lib/team";
 
 // Bound work per click and use direct receipt checks even when the console token is stale.
@@ -55,12 +56,27 @@ export async function POST(request: Request) {
   }
   async function currentLabel() {
     if (!message || !team) return undefined;
-    const { data } = await supabase.from("sms_messages")
+    const { data } = await supabase
+      .from("sms_messages")
       .select("request_success,delivery_status,provider_rec_id,provider_status")
-      .eq("owner_id",team.ownerId).eq("id",message).maybeSingle();
+      .eq("owner_id", team.ownerId)
+      .eq("id", message)
+      .maybeSingle();
     if (!data) return "پیام پیدا نشد. صفحه را تازه کنید.";
-    return deliveryLabel(data) + (data.provider_status?.includes("(کد 100)") ? " · کد ۱۰۰، ممکن است پیام رسیده باشد. دوباره نفرستید." : "");
+    return (
+      deliveryLabel(data) +
+      (data.provider_status?.includes("(کد 100)")
+        ? " · کد ۱۰۰، ممکن است پیام رسیده باشد. دوباره نفرستید."
+        : "")
+    );
   }
+  const range = query.get("range") ?? "all";
+  if (range !== "all" && range !== "today" && range !== "week")
+    return NextResponse.json(
+      { error: "بازهٔ گزارش معتبر نیست." },
+      { status: 400 },
+    );
+  const since = receiptSince(range);
   const rows: MessageRow[] = [];
   let untracked = 0;
   const pageSize = 500;
@@ -68,8 +84,9 @@ export async function POST(request: Request) {
     const pending = supabase
       .from("sms_messages")
       .select("id,provider_rec_id,request_success")
-      .eq("owner_id",team.ownerId)
+      .eq("owner_id", team.ownerId)
       .in("delivery_status", ["accepted", "unknown"]);
+    if (since) pending.gte("created_at", since);
     if (message) pending.eq("id", message);
     if (query.get("source") === "prospect_intro")
       pending.eq("source", "prospect_intro");
@@ -106,7 +123,8 @@ export async function POST(request: Request) {
     });
   }
 
-  const statuses: Awaited<ReturnType<typeof checkSingleDelivery>>[] = [];
+  type Status = Awaited<ReturnType<typeof checkSingleDelivery>>;
+  const checkedRows: { row: MessageRow; status: Status }[] = [];
   const start = Date.now();
   let errors = 0;
   let attempted = 0;
@@ -122,13 +140,18 @@ export async function POST(request: Request) {
         checkSingleDelivery(r.provider_rec_id, message ? 12000 : 5500),
       ),
     );
-    for (const result of checks) {
-      if (result.status === "fulfilled") statuses.push(result.value);
+    for (const [index, result] of checks.entries()) {
+      const row = batch[index];
+      if (
+        result.status === "fulfilled" &&
+        result.value.recId === row.provider_rec_id
+      )
+        checkedRows.push({ row, status: result.value });
       else errors++;
     }
-    if (errors >= 4 && !statuses.length) break;
+    if (errors >= 4 && !checkedRows.length) break;
   }
-  if (!statuses.length) {
+  if (!checkedRows.length) {
     return NextResponse.json(
       {
         error:
@@ -138,21 +161,17 @@ export async function POST(request: Request) {
     );
   }
   const remaining = rows.length - attempted;
-  const statusMap = new Map(statuses.map((status) => [status.recId, status]));
-  const updateErrors: string[] = [];
+  const statuses: Status[] = [];
+  let saveError = false;
 
-  for (let index = 0; index < attempted; index += 10) {
-    const chunk = rows.slice(index, index + 10);
-    const results = await Promise.all(
-      chunk.map(async (row) => {
-        const status = statusMap.get(row.provider_rec_id);
-        if (!status) return null;
-
+  for (let index = 0; index < checkedRows.length; index += 10) {
+    await Promise.all(
+      checkedRows.slice(index, index + 10).map(async ({ row, status }) => {
         const providerStatus = status.code
           ? `${status.label} (کد ${status.code})`
           : status.label;
 
-        const { error: updateError } = await supabase
+        const { data: saved, error: updateError } = await supabase
           .from("sms_messages")
           .update({
             delivery_status: status.deliveryStatus,
@@ -161,21 +180,21 @@ export async function POST(request: Request) {
             error_message:
               status.deliveryStatus === "undelivered" ? providerStatus : null,
           })
-          .eq("owner_id",team.ownerId)
+          .eq("owner_id", team.ownerId)
           .eq("id", row.id)
           .eq("provider_rec_id", row.provider_rec_id)
-          .in("delivery_status", ["accepted", "unknown"]);
+          .eq("request_success", true)
+          .in("delivery_status", ["accepted", "unknown"])
+          .select("id");
 
-        return updateError?.message ?? null;
+        // A concurrent check may already have finalized this message.
+        if (updateError) saveError = true;
+        else if (saved?.length) statuses.push(status);
       }),
-    );
-
-    updateErrors.push(
-      ...results.filter((message): message is string => Boolean(message)),
     );
   }
 
-  if (updateErrors.length) {
+  if (saveError) {
     return NextResponse.json(
       {
         error: "بخشی از وضعیت‌ها دریافت شد، اما ثبت کامل انجام نشد.",
@@ -195,6 +214,7 @@ export async function POST(request: Request) {
   return NextResponse.json({
     success: true,
     checked: statuses.length,
+    skipped: checkedRows.length - statuses.length,
     label: await currentLabel(),
     errors,
     remaining,

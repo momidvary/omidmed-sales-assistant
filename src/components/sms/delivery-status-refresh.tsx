@@ -2,6 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useState } from "react";
+import type { ReceiptRange } from "@/lib/sms/follow-up";
 
 type RefreshResponse = {
   success?: boolean;
@@ -13,11 +14,12 @@ type RefreshResponse = {
   untracked?: number;
   errors?: number;
   remaining?: number;
+  skipped?: number;
   error?: string;
 };
 
-export default function DeliveryStatusRefresh({ introductions, messageId }: {
-  introductions?: boolean; messageId?: string;
+export default function DeliveryStatusRefresh({ introductions, messageId, range = "all" }: {
+  introductions?: boolean; messageId?: string; range?: ReceiptRange;
 } = {}) {
   const router = useRouter();
   const [loading, setLoading] = useState(false);
@@ -30,9 +32,10 @@ export default function DeliveryStatusRefresh({ introductions, messageId }: {
     setError(null);
 
     try {
-      const filter = messageId ? `?message=${encodeURIComponent(messageId)}`
-        : introductions ? "?source=prospect_intro" : "";
-      const response = await fetch("/api/sms/refresh-status" + filter, {
+      const filter = new URLSearchParams({ range });
+      if (messageId) filter.set("message", messageId);
+      if (introductions) filter.set("source", "prospect_intro");
+      const response = await fetch("/api/sms/refresh-status?" + filter, {
         method: "POST",
       });
       const data = (await response.json()) as RefreshResponse;
@@ -44,12 +47,12 @@ export default function DeliveryStatusRefresh({ introductions, messageId }: {
       const digits = new Intl.NumberFormat("fa-IR");
       const report = data.label || (data.checked
         ? `${digits.format(data.delivered ?? 0)} تحویل، ${digits.format(data.undelivered ?? 0)} نرسیده و ${digits.format(data.pending ?? 0)} در انتظار.`
-        : "پیام در انتظار با شناسهٔ معتبر پیدا نشد.");
+        : data.skipped ? "گزارش‌ها هم‌زمان تغییر کردند. فهرست را بررسی کنید." : "پیام در انتظار با شناسهٔ معتبر پیدا نشد.");
       setMessage(report +
         (data.errors ? ` پاسخ ${digits.format(data.errors)} استعلام نامعتبر بود. وضعیت قبلی حفظ شد.` : "") +
         (data.remaining ? ` ${digits.format(data.remaining)} مورد دیگر باقی است. برای ادامه دوباره بررسی کنید.` : "") +
         (data.untracked
-        ? ` ${digits.format(data.untracked)} مورد بدون شناسه در کل سابقه، فقط در پنل قابل بررسی است.` : ""));
+        ? ` ${digits.format(data.untracked)} مورد بدون شناسه در این بازه، فقط در پنل قابل بررسی است.` : ""));
       router.refresh();
     } catch (caught) {
       setError(
@@ -89,7 +92,7 @@ export default function DeliveryStatusRefresh({ introductions, messageId }: {
         }}
       >
         {loading ? "در حال بررسی..." : messageId ? "استعلام تحویل" :
-          introductions ? "بررسی تحویل معرفی‌ها" : "بررسی تحویل واقعی پیامک‌ها"}
+          (introductions ? "بررسی تحویل معرفی‌ها" : "بررسی تحویل پیامک‌ها") + (range === "today" ? " · امروز" : range === "week" ? " · ۷ روز اخیر" : " · کل سابقه")}
       </button>
 
       {message ? (

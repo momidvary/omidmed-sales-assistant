@@ -1,3 +1,4 @@
+import { getTeamContext } from "@/lib/team";
 import { dailySmsSendBlock } from "@/lib/sms/daily-dismissals";
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
@@ -15,7 +16,7 @@ import {
   hasPanelCredentials,
   SmsProviderError,
 } from "@/lib/sms/melipayamak";
-import { hasLink, introLinkWarning, retryAllowed } from "@/lib/sms/follow-up";
+import { matchesConfirmedMobile, hasLink, introLinkWarning, retryAllowed } from "@/lib/sms/follow-up";
 
 const allowedSources = new Set([
   "manual",
@@ -44,6 +45,10 @@ export async function POST(request: Request) {
       { status: 401 },
     );
   }
+
+  const team = await getTeamContext();
+  if (!team || team.role === "packer")
+    return NextResponse.json({error:"دسترسی ارسال پیامک ندارید."}, {status:403});
 
   const { error: tableError } = await supabase
     .from("sms_messages")
@@ -109,6 +114,7 @@ export async function POST(request: Request) {
     const { data, error } = await supabase
       .from("customers")
       .select("id,name,phone,status,archived_at,lead_stage")
+      .eq("owner_id", team.ownerId)
       .eq("id", customerId)
       .single();
 
@@ -133,7 +139,7 @@ export async function POST(request: Request) {
   }
 
   const mobile = normalizeIranMobile(
-    customer?.phone || clean(body.mobile, 30),
+    customer ? customer.phone : clean(body.mobile, 30),
   );
 
   if (!mobile) {
@@ -141,6 +147,14 @@ export async function POST(request: Request) {
       { error: "شماره موبایل معتبر نیست." },
       { status: 400 },
     );
+  }
+
+  if (!retryOf && (isIntroduction || body.fromDailyList === true || body.expectedMobile != null) &&
+      !matchesConfirmedMobile(body.expectedMobile, mobile)) {
+    return NextResponse.json({error:"شمارهٔ پرونده تغییر کرده است. صفحه را تازه و شماره را دوباره بررسی کنید."}, {status:409});
+  }
+  if (body.fromDailyList === true && (!customer || customer.archived_at || customer.status === "lost")) {
+    return NextResponse.json({error:"پرونده دیگر در دسترس فروش نیست. فهرست را تازه کنید."}, {status:409});
   }
 
   if (retryOf) {
