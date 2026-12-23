@@ -1,7 +1,7 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
 
-import AppShell from "@/components/app-shell";
+import AppShell, { Icon } from "@/components/app-shell";
 import SingleSmsComposer from "@/components/sms/single-sms-composer";
 import DeliveryStatusRefresh from "@/components/sms/delivery-status-refresh";
 import AutoReceipts from "@/components/sms/auto-receipts";
@@ -9,7 +9,7 @@ import { deliveryReport, receiptAudit } from "@/lib/sms/follow-up";
 import { deliveryLabel, receiptState } from "@/lib/sms/receipt";
 
 import { tehranDateKey } from "@/lib/finance/metrics";
-import { loadIntroQueue, readyLeads, type Prospect, type Introduction } from "./queue";
+import { loadIntroQueue, readyLeads, searchProspects, type Prospect, type Introduction } from "./queue";
 
 import { createClient } from "@/lib/supabase/server";
 
@@ -89,7 +89,7 @@ function leadStatus(lead: Lead) {
 }
 
 export default async function ProspectIntroductions({ searchParams }: {
-  searchParams: Promise<{ province?: string; clinic?: string; history?: string; page?: string }>;
+  searchParams: Promise<{ q?: string; province?: string; clinic?: string; history?: string; page?: string }>;
 }) {
   const params = await searchParams;
   const supabase = await createClient();
@@ -106,14 +106,20 @@ export default async function ProspectIntroductions({ searchParams }: {
   const provinceNames = [...new Set(leads.map(lead => lead.province_resolved ?? noProvince))]
     .sort((a, b) => provinceRank(b) - provinceRank(a) || a.localeCompare(b, "fa"));
   const province = typeof params.province === "string" && provinceNames.includes(params.province) ? params.province : "";
-  const inProvince = leads.filter(lead => !province || (lead.province_resolved ?? noProvince) === province);
+  const search = typeof params.q === "string" ? params.q.trim().slice(0, 100) : "";
+  const matches = searchProspects(leads, search);
+  const inProvince = matches.filter(lead => !province || (lead.province_resolved ?? noProvince) === province);
+  const filters = new URLSearchParams();
+  if (province) filters.set("province", province);
+  const clearSearch = filters.size ? path + "?" + filters : path;
+  if (search) filters.set("q", search);
   const today = tehranDateKey(new Date());
   const todayRows = introductions.rows.filter(row => row.source === "prospect_intro" &&
     tehranDateKey(new Date(row.created_at)) === today);
   const stats = deliveryReport(todayRows);
   const audit = receiptAudit(todayRows);
   const notMessaged = inProvince.filter(lead => !contacted(lead));
-  const queue = readyLeads(pool, province);
+  const queue = readyLeads({ ...pool, leads: inProvince });
   const waitingPages = Math.max(1, Math.ceil(queue.length / waitingPageSize));
   const requestedWaitingPage = Number(params.page ?? "1");
   const waitingPage = Number.isSafeInteger(requestedWaitingPage) ? Math.min(Math.max(1, requestedWaitingPage), waitingPages) : 1;
@@ -124,9 +130,10 @@ export default async function ProspectIntroductions({ searchParams }: {
   }
   const waitingLeads = groupByProvince(queue.slice((waitingPage - 1) * waitingPageSize, waitingPage * waitingPageSize))
     .map(group => ({ ...group, total: queueTotals.get(group.province) }));
-  const noMobileCount = notMessaged.filter(lead => !lead.mobile).length;
+  const noMobile = notMessaged.filter(lead => !lead.mobile);
+  const noMobileCount = noMobile.length;
   const provinceOptions = provinceNames.map(name => ({
-    name, count: leads.filter(lead => (lead.province_resolved ?? noProvince) === name && !contacted(lead)).length,
+    name, count: matches.filter(lead => (lead.province_resolved ?? noProvince) === name && (search || !contacted(lead))).length,
   }));
   // Left column: messaged, newest first.
   const messagedLeads = inProvince.filter(contacted)
@@ -154,15 +161,13 @@ export default async function ProspectIntroductions({ searchParams }: {
   const pages = Math.ceil((history.count ?? 0) / historyPageSize);
 
   function waitingPageLink(target: number) {
-    const query = new URLSearchParams();
-    if (province) query.set("province", province);
+    const query = new URLSearchParams(filters);
     if (target > 1) query.set("page", String(target));
     return `${path}${query.size ? `?${query}` : ""}#intro-waiting-heading`;
   }
 
   function messageLink(clinic?: string, historyPage = 1) {
-    const query = new URLSearchParams();
-    if (province) query.set("province", province);
+    const query = new URLSearchParams(filters);
     if (waitingPage > 1) query.set("page", String(waitingPage));
     if (clinic) query.set("clinic", clinic);
     if (historyPage > 1) query.set("history", String(historyPage));
@@ -170,10 +175,30 @@ export default async function ProspectIntroductions({ searchParams }: {
   }
 
   return (
-    <AppShell active="sales" title="مشتریان بالقوه" subtitle="ارسال با تأیید شما انجام می‌شود. کلینیک‌های دارای پیام قبلی یا نتیجهٔ نامشخص از صف خارج می‌شوند."
-      toolbar={<ProvincePicker action={path} value={province} options={provinceOptions} />}>
+    <AppShell active="sales" title="مشتریان بالقوه" subtitle="ارسال با تأیید شما انجام می‌شود. کلینیک‌های دارای پیام قبلی یا نتیجهٔ نامشخص از صف خارج می‌شوند.">
       <RefreshQueue />
       <AutoReceipts />
+      <form action={path} method="get" role="search" aria-label="جست‌وجوی مشتریان بالقوه" className={styles.search}>
+        <label>
+          <Icon name="search" size={19} />
+          <input type="search" name="q" key={search} defaultValue={search} maxLength={100}
+            placeholder="نام کلینیک، شماره، شهر یا استان" aria-label="نام کلینیک، شماره، شهر یا استان" />
+        </label>
+        <ProvincePicker value={province} options={provinceOptions} />
+        <button type="submit">جست‌وجو</button>
+        {search && <Link href={clearSearch} prefetch={false}>پاک کردن جست‌وجو</Link>}
+      </form>
+      {search && !failed && (
+        <div className={styles.searchResult} role="status">
+          <span>نتیجهٔ «<bdi>{search}</bdi>» در {province || "همهٔ استان‌ها"}</span>
+          {inProvince.length ? (
+            <Link href="#intro-results">آمادهٔ معرفی {number.format(queue.length)} · دارای سابقه {number.format(messagedLeads.length)}
+              {noMobileCount > 0 && <> · بدون موبایل معتبر {number.format(noMobileCount)}</>}
+            </Link>
+          ) : <strong>موردی پیدا نشد.</strong>}
+          {province && <Link href={path + "?" + new URLSearchParams({ q: search })}>جست‌وجو در همهٔ استان‌ها</Link>}
+        </div>
+      )}
       <nav className={styles.filters} aria-label="کارهای دیگر">
         <Link href="/sales/desk">میز کار فروشنده</Link>
         <Link href="/sms?view=failed&scope=intro&range=week">پیگیری معرفی‌های نرسیده و ردشده</Link>
@@ -205,14 +230,14 @@ export default async function ProspectIntroductions({ searchParams }: {
       {failed ? (
         <p role="alert" className={sales.error}>فهرست کلینیک‌ها یا وضعیت ارسال خوانده نشد.</p>
       ) : (
-        <div className={styles.columns}>
+        <div className={styles.columns} id="intro-results">
           <LeadColumn id="intro-waiting" title="مشتریان بالقوه"
             hint={[
               "کلینیک‌هایی که دستی اضافه کرده‌اید اول می‌آیند، بعد استان‌هایی که مشتری بیشتری در آن‌ها داریم.",
               `${number.format(queue.length)} کلینیک هنوز پیامک نگرفته‌اند.`,
-              noMobileCount ? `${number.format(noMobileCount)} کلینیک شمارهٔ موبایل ندارند و نشان داده نمی‌شوند.` : "",
+              !search && noMobileCount ? `${number.format(noMobileCount)} کلینیک شمارهٔ موبایل ندارند و نشان داده نمی‌شوند.` : "",
             ].filter(Boolean).join(" ")}
-            empty={leads.length ? "کلینیک پیامک‌نگرفته‌ای نمانده است. مشتری بالقوهٔ تازه اضافه کنید." : "هنوز مشتری بالقوه‌ای ثبت نشده است."}
+            empty={search ? "مورد آمادهٔ معرفی با این جست‌وجو پیدا نشد." : leads.length ? "کلینیک پیامک‌نگرفته‌ای نمانده است. مشتری بالقوهٔ تازه اضافه کنید." : "هنوز مشتری بالقوه‌ای ثبت نشده است."}
             groups={waitingLeads} selectedId={selected?.id} link={messageLink}>
             {waitingPages > 1 && (
               <nav className={styles.pager} aria-label="صفحه‌های مشتریان بالقوه">
@@ -224,12 +249,17 @@ export default async function ProspectIntroductions({ searchParams }: {
           </LeadColumn>
           <LeadColumn id="intro-messaged" title="سابقهٔ تماس و پیامک"
             hint={`${number.format(messagedLeads.length)} کلینیک با سابقهٔ پیگیری یا درخواست پیامک. برای مشاهدهٔ وضعیت تحویل روی هر کدام بزنید.`}
-            empty="هنوز سابقه‌ای ثبت نشده است."
+            empty={search ? "سابقه‌ای برای این جست‌وجو پیدا نشد." : "هنوز سابقه‌ای ثبت نشده است."}
             groups={messagedLeads.length ? [{ province: "", leads: messagedLeads }] : []} showProvince
             selectedId={selected?.id} link={messageLink} />
         </div>
       )}
 
+      {!failed && search && noMobileCount > 0 && (
+        <LeadColumn id="intro-no-mobile" title="بدون موبایل معتبر" empty=""
+          hint="برای دیدن پرونده یا تکمیل شماره روی نام بزنید. ارسال معرفی برای این موارد غیرفعال است."
+          groups={groupByProvince(noMobile)} selectedId={selected?.id} link={messageLink} />
+      )}
       <div className={styles.messages}>
         <section className={styles.panel} id="intro-messages" aria-labelledby="intro-messages-heading">
           <header className={styles.panelHeader}>

@@ -1,4 +1,5 @@
 import { normalizeIranMobile } from "@/lib/sms/melipayamak";
+import { normalizeSearchText } from "@/lib/search/normalize";
 import { currentCustomerMatcher, mobilesIn } from "@/lib/prospects/match";
 import { readHistory } from "@/lib/supabase/read-history";
 import type { createClient } from "@/lib/supabase/server";
@@ -23,6 +24,36 @@ type Lead = Prospect & {
   intro: Introduction | undefined;
   ready: boolean;
 };
+
+// Match the entire pool before pagination, without changing SMS eligibility.
+function compact(value: string) {
+  return normalizeSearchText(value)
+    .replace(/ى/g, "ی")
+    .replace(/[أإآ]/g, "ا")
+    .replace(/[\s\u200c\u200e\u200f\u064b-\u065fـ().+–-]/g, "");
+}
+
+export function searchProspects<T extends Pick<Prospect, "name" | "city" | "province_resolved" | "phone">>(
+  leads: T[], query: string,
+): T[] {
+  if (!query.trim()) return leads;
+  const term = compact(query);
+  if (!term) return [];
+  if (/^\d+$/.test(term)) {
+    const mobile = normalizeIranMobile(term);
+    const partial = term.replace(/^(?:0098|98)(?=9)/, "0");
+    return leads.filter(lead => {
+      const phones = mobilesIn(lead.phone);
+      if (mobile) return phones.includes(mobile);
+      return compact(lead.phone ?? "").includes(term) || phones.some(phone => phone.includes(partial));
+    });
+  }
+  const words = normalizeSearchText(query).split(" ").map(compact).filter(Boolean);
+  return leads.filter(lead => {
+    const fields = [lead.name, lead.city ?? "", lead.province_resolved ?? ""].map(compact);
+    return words.every(word => fields.some(field => field.includes(word)));
+  });
+}
 
 export async function loadIntroQueue(
   supabase: Awaited<ReturnType<typeof createClient>>,
