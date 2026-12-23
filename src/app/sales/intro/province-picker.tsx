@@ -2,14 +2,14 @@
 
 import styles from "./intro.module.css";
 
-/** Province filter for the top bar; switches as soon as a province is picked. */
-export default function ProvincePicker({ action, value, options }: {
-  action: string; value: string; options: { name: string; count: number }[];
+/** Province filter inside the search form; switches as soon as a province is picked. */
+export default function ProvincePicker({ value, options }: {
+  value: string; options: { name: string; count: number }[];
 }) {
   return (
-    <form className={styles.provincePicker} method="get" action={action}>
+    <div className={styles.provincePicker}>
       <label htmlFor="intro-province">استان</label>
-      <select id="intro-province" name="province" defaultValue={value}
+      <select key={value} id="intro-province" name="province" defaultValue={value}
         onChange={event => event.currentTarget.form?.requestSubmit()}>
         <option value="">همهٔ استان‌ها</option>
         {options.map(option => (
@@ -18,7 +18,6 @@ export default function ProvincePicker({ action, value, options }: {
           </option>
         ))}
       </select>
-      <noscript><button type="submit">نمایش</button></noscript>
-    </form>
+    </div>
   );
 }
