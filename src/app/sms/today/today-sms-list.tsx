@@ -98,7 +98,9 @@ export default function TodaySmsList({
   // refresh start from their own defaults.
   const [channelChoice, setChannels] = useState<Record<string, Channel>>({});
   const [textEdits, setTexts] = useState<Record<string, string>>({});
-  const [unchecked, setUnchecked] = useState<Set<string>>(() => new Set());
+  const [choices, setChoices] = useState<Record<string, boolean>>({});
+  const selected = (target: TodayTarget) =>
+    choices[target.customerId] ?? (target.likelihood === "high" && target.kind === "reorder");
   const [sent, setSent] = useState<Set<string>>(() => new Set());
   const [historyWarning, setHistoryWarning] = useState<string | null>(null);
   const [viewWarning, setViewWarning] = useState(false);
@@ -295,7 +297,7 @@ export default function TodaySmsList({
     setBusy("all");
     let anySent = false;
     for (const target of visible) {
-      if (unchecked.has(target.customerId)) continue;
+      if (!selected(target)) continue;
       if (await send(target)) anySent = true;
     }
     setBusy(null);
@@ -321,7 +323,7 @@ export default function TodaySmsList({
     }
   }
 
-  const pendingSelected = visible.filter((target) => !unchecked.has(target.customerId)).length;
+  const pendingSelected = visible.filter(selected).length;
 
   return (
     <div className={styles.wrap}>
@@ -345,6 +347,9 @@ export default function TodaySmsList({
         </button>
       </div>
 
+      <p className={styles.hint}>
+        فقط یادآوری‌های خرید مجدد با اولویت زیاد از ابتدا تیک دارند. گیرنده‌ها و متن را پیش از ارسال بررسی کنید.
+      </p>
       {sendFeedback}
       {dismissalControls}
 
@@ -358,15 +363,12 @@ export default function TodaySmsList({
               <label className={styles.pick}>
                 <input
                   type="checkbox"
-                  checked={!unchecked.has(target.customerId)}
-                  onChange={(event) =>
-                    setUnchecked((current) => {
-                      const next = new Set(current);
-                      if (event.target.checked) next.delete(target.customerId);
-                      else next.add(target.customerId);
-                      return next;
-                    })
-                  }
+                  checked={selected(target)}
+                  disabled={Boolean(busy)}
+                  onChange={(event) => {
+                    const checked = event.target.checked;
+                    setChoices(current => ({...current, [target.customerId]:checked}));
+                  }}
                 />
                 <Link href={`/customers/${target.customerId}`}>
                   <b>{target.name}</b>
@@ -374,11 +376,11 @@ export default function TodaySmsList({
               </label>
               {target.likelihood && (
                 <span className={`${styles.likelihood} ${styles[target.likelihood]}`}>
-                  احتمال خرید: {likelihoodLabels[target.likelihood]}
+                  اولویت خرید مجدد {likelihoodLabels[target.likelihood]}
                 </span>
               )}
               <span className={styles.kind}>{target.kindLabel}</span>
-              <span className={styles.score}>امتیاز {number.format(target.score)}</span>
+              <span className={styles.score}>امتیاز فروش {number.format(target.score)}</span>
             </div>
 
             <details className={styles.dismissMenu}>

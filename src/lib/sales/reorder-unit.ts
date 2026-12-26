@@ -82,7 +82,7 @@ export function identifyProducts(items: ItemPurchase[]) {
 
 // Holoo article codes start with the product group. Colours, sizes and brands in
 // one group replace each other for a clinic, so "when do they run out" is asked of
-// the group. Needle packs hold 100, 500 or 1000 pieces, so their counts are not compared.
+// the group. Needle packs hold 100, 500 or 1000 pieces, so raw box counts are not compared.
 const FAMILIES: Record<string, { label: string; comparable: boolean }> = {
   "01": { label: "پد", comparable: true },
   "02": { label: "ملحفه", comparable: true },
@@ -90,12 +90,15 @@ const FAMILIES: Record<string, { label: string; comparable: boolean }> = {
   "04": { label: "نیدل", comparable: false },
   "05": { label: "ژل", comparable: true },
   "06": { label: "استرپ", comparable: true },
-  "12": { label: "الکترود", comparable: true },
+
 };
 
 /** The product group a SKU key belongs to; null when it stands on its own. */
 export function productFamily(key: string) {
   const code = /^sku:(\d{2})\d{5}$/.exec(key)?.[1];
+  // In Holoo 12 also includes cables and probes. A replacement cable
+  // cannot refill a supply of disposable adhesive electrodes.
+  if (key === "sku:1201008") return { key, label: "الکترود چسبی", comparable: true };
   const family = code ? FAMILIES[code] : undefined;
   return family ? { key: "family:" + code, ...family } : null;
 }
@@ -118,4 +121,50 @@ export function unitOrders(items: ReturnType<typeof identifyProducts>, unit: Reo
     if (quantity > 0) days.set(date, (days.get(date) ?? 0) + quantity);
   }
   return days;
+}
+
+/** Only explicit pack counts. A size such as 35*100 is not a pack size. */
+export function needlePackSize(name: string): number | null {
+  const clean = normalizeSearchText(name).replace(/\u200c/g, " ").replace(/(\d+)\s*[*×x]\s*\d+/g, " ");
+  const sizes = new Set<number>();
+  for (const match of clean.matchAll(/(?:^|[^آ-ی0-9])(1000|500|100|هزار|پانصد|صد)\s*(?:عددی|تایی)/gu)) {
+    sizes.add(({هزار:1000,پانصد:500,صد:100} as Record<string,number>)[match[1]] ?? Number(match[1]));
+  }
+  return sizes.size === 1 ? [...sizes][0] : null;
+}
+
+export const INFERRED_PACK = "pack:2pads-sheet-bag";
+
+/** Infer a pack only from repeated exact ratios within individual invoices.
+ * A loose pad/sheet invoice breaks the sequence, a bag-only invoice does not.
+ * Explicit customer recipes always bypass this inference.
+ */
+export function inferPackLines(goods: ReturnType<typeof identifyProducts>) {
+  const invoices = new Map<string, { date: string; pad: number; sheet: number; bag: number }>();
+  for (const item of goods) {
+    if (!item.invoiceId) continue;
+    const family = productFamily(item.key)?.key;
+    if (family !== "family:01" && family !== "family:02" && family !== "family:03") continue;
+    const row = invoices.get(item.invoiceId) ?? { date:item.date, pad:0, sheet:0, bag:0 };
+    if (family === "family:01") row.pad += item.quantity;
+    if (family === "family:02") row.sheet += item.quantity;
+    if (family === "family:03") row.bag += item.quantity;
+    invoices.set(item.invoiceId, row);
+  }
+  const exact = (r: {pad:number; sheet:number; bag:number}) =>
+    r.sheet > 0 && Number.isInteger(r.sheet) && r.pad === 2*r.sheet && r.bag === r.sheet;
+  let reset = "";
+  for (const r of invoices.values()) {
+    if ((r.pad || r.sheet) && !exact(r) && r.date > reset) reset = r.date;
+  }
+  const packs = [...invoices].filter(([,r]) => r.date > reset && exact(r));
+  if (new Set(packs.map(([,r]) => r.date)).size < 3) return goods;
+  const others = goods.filter(item => {
+    const family = productFamily(item.key)?.key;
+    return family !== "family:01" && family !== "family:02" && family !== "family:03";
+  });
+  return [...others,...packs.map(([invoiceId,r]) => ({
+    invoiceId, date:r.date, product:"پک پد، ملحفه و کیف", key:INFERRED_PACK, legacyKey:null,
+    articleCode:null, quantity:r.sheet,
+  }))];
 }

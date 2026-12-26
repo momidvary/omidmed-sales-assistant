@@ -1,3 +1,4 @@
+import { tehranDateKey } from "@/lib/finance/metrics";
 import { loadDailySmsDismissals } from "@/lib/sms/daily-dismissals";
 import { readHistory } from "@/lib/supabase/read-history";
 import { loadUnsettledInvoices } from "@/app/accounting/invoice-data";
@@ -100,10 +101,10 @@ async function loadSignals(supabase: Supabase, now: Date) {
         .order("id")
         .range(from, to),
     ),
-    readHistory<{ customer_id: string }>((from, to) =>
+    readHistory<{ customer_id: string; created_at: string; quoted_at: string | null }>((from, to) =>
       supabase
         .from("sales_opportunities")
-        .select("customer_id")
+        .select("customer_id,created_at,quoted_at")
         .in("status", ["open", "on_hold"])
         .order("id")
         .range(from, to),
@@ -137,9 +138,11 @@ async function loadSignals(supabase: Supabase, now: Date) {
   }
 
   // Per customer: purchase dates and dated line items for the timing model.
-  const invoiceById = new Map(invoices.rows.map((invoice) => [invoice.id, invoice]));
+  const today = tehranDateKey(now);
+  const sales = invoices.rows.filter(row => row.invoice_date <= today && Number(row.total_amount) > 0);
+  const invoiceById = new Map(sales.map((invoice) => [invoice.id, invoice]));
   const datesByCustomer = new Map<string, string[]>();
-  for (const invoice of invoices.rows) {
+  for (const invoice of sales) {
     const dates = datesByCustomer.get(invoice.customer_id) ?? [];
     dates.push(invoice.invoice_date);
     datesByCustomer.set(invoice.customer_id, dates);
@@ -179,15 +182,19 @@ async function loadSignals(supabase: Supabase, now: Date) {
     // Before migration 029 every customer uses the automatic product forecast.
     profilesUnavailable: units.error && units.code !== "42703" && units.code !== "PGRST204",
     smsHistoryUnavailable: sms.error,
-    trend: salesTrend(invoices.rows, now),
+    historyIncomplete: invoices.error || invoiceItems.error || followups.error || quotes.error,
+    trend: salesTrend(sales, now),
     timing,
-    rfm: invoices.error ? null : rfmScores(invoices.rows, now),
+    rfm: invoices.error ? null : rfmScores(sales, now),
     products: topProducts(products.rows),
     // Every SMS is also logged as a follow-up; it has its own cooldown and is not a call.
     lastContact: latestContactByCustomer(followups.rows.filter((row) => row.channel !== "sms")),
     latestOutcome,
     lastSms,
-    openQuotes: new Set(quotes.rows.map((row) => row.customer_id)),
+    openQuotes: new Set(quotes.rows.filter(row => {
+      const day = tehranDateKey(new Date(row.quoted_at ?? row.created_at));
+      return !(datesByCustomer.get(row.customer_id) ?? []).some(date => date >= day);
+    }).map(row => row.customer_id)),
     unpaid: new Set((unsettled?.open ?? []).map((invoice) => invoice.customer_id)),
   };
 }
@@ -212,6 +219,7 @@ export async function loadTodayTargets(supabase: Supabase, limit = DAILY_SMS_TAR
   };
 
   const skipped: Record<string, number> = {};
+  const day = tehranDateKey(now);
   // Every customer is scored (the call list uses it); exclusions only keep
   // someone off today's SMS list.
   const ranked = data.customers.map((customer) => {
@@ -222,7 +230,7 @@ export async function loadTodayTargets(supabase: Supabase, limit = DAILY_SMS_TAR
     const outcome = data.latestOutcome.get(customer.id);
     const askedPrice =
       outcome?.outcome === "requested_price" &&
-      (!customer.last_purchase_at || outcome.at.slice(0, 10) > customer.last_purchase_at);
+      (!customer.last_purchase_at || tehranDateKey(new Date(outcome.at)) > customer.last_purchase_at.slice(0,10));
     const trend = data.trend.get(customer.id) ?? { recentSales: 0, previousSales: 0 };
     const target = scoreSmsTarget(
       customer,
@@ -240,6 +248,7 @@ export async function loadTodayTargets(supabase: Supabase, limit = DAILY_SMS_TAR
     const mobile = normalizeIranMobile(customer.phone);
     const dismissed = data.dismissals.keys.has(customer.id) || (mobile && data.dismissals.keys.has(mobile));
     const excluded = dismissed ? "کنارگذاشتهٔ شما" :
+      customer.last_purchase_at?.slice(0,10) === day ? "خرید تازه" :
       exclusionReason(customer, signals, Boolean(mobile), now, target?.kind ?? null, data.timing.get(customer.id)) ??
       (newerTwin(customer) ? "شماره تکراری" : null);
     return { target, excluded };
@@ -264,6 +273,8 @@ export async function loadTodayTargets(supabase: Supabase, limit = DAILY_SMS_TAR
     ? "فهرست مشتری‌های کنارگذاشته‌شده خوانده نشد. دوباره تلاش کنید."
     : data.smsHistoryUnavailable
     ? "سابقهٔ پیامک‌ها کامل خوانده نشد. فهرست را دوباره به‌روز کنید."
+    : data.historyIncomplete
+    ? "فاکتورها، اقلام یا پیگیری‌ها کامل خوانده نشدند. برای جلوگیری از پیشنهاد اشتباه، فهرست را دوباره بارگیری کنید."
     : data.profilesUnavailable
       ? "تنظیمات الگوی خرید خوانده نشد. وضعیت اتصال و اجرای به‌روزرسانی ۰۲۹ پایگاه داده را بررسی کنید."
     : data.failed
@@ -296,7 +307,7 @@ export async function loadTodayTargets(supabase: Supabase, limit = DAILY_SMS_TAR
       note: target.note,
       draft: draftSmsText(target.kind, target.customer.name, target.topProduct),
       // The approved pattern only fits "time to reorder" messages.
-      patternAllowed: reorderPattern && (target.kind === "reorder" || target.kind === "winback"),
+      patternAllowed: reorderPattern && target.kind === "reorder" && target.likelihood === "high",
     };
   });
 

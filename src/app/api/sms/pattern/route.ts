@@ -1,7 +1,7 @@
 import { saveSmsResult } from "@/lib/sms/save-result";
 import { matchesConfirmedMobile } from "@/lib/sms/follow-up";
 import { getTeamContext } from "@/lib/team";
-import { dailySmsSendBlock } from "@/lib/sms/daily-dismissals";
+import { dailySmsSendBlock, staleDailySelection } from "@/lib/sms/daily-dismissals";
 import { NextResponse } from "next/server";
 
 import { SETTLEMENT_LABELS, settlementState } from "@/lib/bank/matching";
@@ -124,6 +124,8 @@ export async function POST(request: Request) {
       return NextResponse.json({error:"پرونده دیگر در دسترس فروش نیست. فهرست را تازه کنید."}, {status:409});
     const block = await dailySmsSendBlock(supabase, customerId, mobile);
     if (block) return NextResponse.json({ error: block.error }, { status: block.status });
+    const stale = await staleDailySelection(supabase, team.ownerId, customerId, mobile, clientRequestId);
+    if (stale) return NextResponse.json({error:stale.error},{status:stale.status});
   }
 
   const { data: pending, error: pendingError } = await supabase
