@@ -18,7 +18,7 @@ import {
   hasPanelCredentials,
   SmsProviderError,
 } from "@/lib/sms/melipayamak";
-import { matchesConfirmedMobile, hasLink, introLinkWarning, retryAllowed } from "@/lib/sms/follow-up";
+import { matchesConfirmedMobile, hasLink, introLinkWarning, confirmedRetry } from "@/lib/sms/follow-up";
 
 const allowedSources = new Set([
   "manual",
@@ -168,7 +168,7 @@ export async function POST(request: Request) {
     const { data: original, error } = await supabase.from("sms_messages")
       .select("id,customer_id,recipient,source,mode,request_success,delivery_status,provider_status,provider_rec_id,created_at,retry_of")
       .eq("owner_id",team.ownerId).eq("id",retryOf).maybeSingle();
-    if (error || !original || !retryAllowed(original) || original.source!==source ||
+    if (error || !original || !confirmedRetry(original, body.panelNotSent) || original.source!==source ||
         original.customer_id!==customerId || normalizeIranMobile(original.recipient)!==mobile) {
       return NextResponse.json({error:"این پیام شرایط ارسال دوباره را ندارد."},{status:409});
     }

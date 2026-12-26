@@ -1,6 +1,7 @@
+import { isTextRejection11, type SmsReceipt } from "./receipt";
 import { normalizeIranMobile, normalizeSender } from "./melipayamak";
 
-export type PanelRequest = {
+export type PanelRequest = Partial<SmsReceipt> & {
   recipient: string;
   message_text: string;
   created_at: string;
@@ -11,6 +12,8 @@ export type PanelMatch = {
   matched: number;
   intros: number;
   introMatches: number;
+  review11: number;
+  matched11: number;
 };
 type Obj = Record<string, unknown>;
 
@@ -54,12 +57,17 @@ export function compareOutbox(
     );
     return candidates.length === 1 ? candidates[0] : null;
   });
-  const result = { total: sent.length, matched: 0, intros: 0, introMatches: 0 };
+  const result = { total: sent.length, matched: 0, intros: 0, introMatches: 0, review11: 0, matched11: 0 };
   sent.forEach((s, i) => {
     const intro = s.source === "prospect_intro";
+    const code11 = s.request_success === false && isTextRejection11({
+      ...s, request_success:false, provider_rec_id:s.provider_rec_id ?? null, delivery_status:s.delivery_status ?? null,
+    });
+    if (code11) result.review11++;
     if (intro) result.intros++;
     if (links[i] && links.indexOf(links[i]) === links.lastIndexOf(links[i])) {
       result.matched++;
+      if (code11) result.matched11++;
       if (intro) result.introMatches++;
     }
   });
@@ -130,8 +138,11 @@ export async function inspectPanel(sent: PanelRequest[]) {
       };
     const counts = compareOutbox(sent, rows, line);
     const fa = (n: number) => n.toLocaleString("fa-IR");
+    const detail = counts.review11
+      ? `از ${fa(counts.review11)} پیام کد ۱۱، ${fa(counts.matched11)} مورد در ارسالی پنل تطبیق داشت. تطبیق فقط ثبت درخواست در پنل را نشان می‌دهد. وضعیت ارسال را در جزئیات گیرنده بررسی کنید. `
+      : "";
     return {
-      report: `${access} از ${fa(counts.total)} درخواست عادی این خط در امروز، ${fa(counts.matched)} تطبیق دقیق یافتیم. از ${fa(counts.intros)} معرفی، ${fa(counts.introMatches)} مورد در گزارش دیده شد. بررسی فقط روی آخرین ${fa(rows.length)} ردیف دریافتی است. نبود تطبیق دلیل قطعی نرسیدن نیست.`,
+      report: `${access} ${detail}از ${fa(counts.total)} درخواست عادی این خط در امروز، ${fa(counts.matched)} تطبیق دقیق یافتیم. از ${fa(counts.intros)} معرفی، ${fa(counts.introMatches)} مورد در گزارش دیده شد. بررسی فقط روی آخرین ${fa(rows.length)} ردیف دریافتی است. نبود تطبیق دلیل قطعی نرسیدن نیست.`,
     };
   } catch {
     return { error: "پاسخ کامل از پنل نرسید. اطلاعات قبلی حفظ شد." };

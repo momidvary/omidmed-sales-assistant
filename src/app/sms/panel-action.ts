@@ -23,7 +23,7 @@ export async function inspectToday() {
   const history = await readHistory<PanelRequest>((from, to) =>
     db
       .from("sms_messages")
-      .select("source,recipient,created_at,message_text")
+      .select("source,recipient,created_at,message_text,provider_status,provider_rec_id,mode,request_success,delivery_status")
       .eq("owner_id", team.ownerId)
       .gte("created_at", since)
       .eq("sender", normalizeSender(process.env.MELIPAYAMAK_SENDER))

@@ -3,6 +3,7 @@ export type SmsReceipt = {
   delivery_status: string | null;
   provider_rec_id: string | null;
   provider_status?: string | null;
+  mode?: string;
 };
 
 // Keep the full identifier, including when a provider serializes a 19-digit
@@ -46,7 +47,13 @@ export function receiptState(row: SmsReceipt) {
   }
 }
 
+export function isTextRejection11(row: SmsReceipt) {
+  return row.mode === "simple" && row.delivery_status === "rejected" &&
+    !row.request_success && !row.provider_rec_id && row.provider_status?.endsWith("(کد 11)") === true;
+}
+
 export function deliveryLabel(row: SmsReceipt) {
+  if (isTextRejection11(row)) return "ارسال نشده (کد ۱۱)";
   if (needsFilterReview(row)) return "فیلتر شده (کد ۷)، نتیجهٔ نهایی نامشخص است";
   switch (receiptState(row)) {
     case "delivered": return "تحویل به گوشی تأیید شد";

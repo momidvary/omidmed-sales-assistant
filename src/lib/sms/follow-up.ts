@@ -1,5 +1,5 @@
 import { tehranDateKey } from "../finance/metrics";
-import { needsFilterReview, filterNotice, receiptCounts, receiptState, validReceipt, type SmsReceipt } from "./receipt";
+import { isTextRejection11, needsFilterReview, filterNotice, receiptCounts, receiptState, validReceipt, type SmsReceipt } from "./receipt";
 import { normalizeIranMobile } from "./melipayamak";
 
 export type DeliveryRow = SmsReceipt & {
@@ -33,9 +33,10 @@ function codeOf(row: DeliveryRow) {
   return row.provider_status?.match(/\(کد (-?\d+)\)$/)?.[1] ?? null;
 }
 
-export function isTextRejection11(row: Pick<DeliveryRow, "mode" | "delivery_status" | "provider_status">) {
-  return row.mode === "simple" && row.delivery_status === "rejected" &&
-    row.provider_status?.endsWith("(کد 11)") === true;
+export { isTextRejection11 };
+
+export function confirmedRetry(row: DeliveryRow, panelNotSent: unknown, now = Date.now()) {
+  return retryAllowed(row, now) && (!isTextRejection11(row) || panelNotSent === true);
 }
 
 export function failureHint(row: DeliveryRow) {
@@ -58,7 +59,7 @@ export function failureHint(row: DeliveryRow) {
     return "وضعیت فعلی فاکتور و الگوی مربوط را در پرونده بررسی کنید.";
   }
   if (isTextRejection11(row))
-    return "کد ۱۱ علت دقیق را مشخص نمی‌کند. در ملی پیامک، بخش «توسعه‌دهندگان»، لاگ فراخوانی وب‌سرویس را با ساعت و شمارهٔ گیرنده پیدا کنید. تا رفع مشکل دوباره نفرستید.";
+    return "در «ارسالی» ملی پیامک، پاکت کنار شماره را باز کنید و «وضعیت ارسال» را ببینید. اگر دریافت تبلیغات مسدود است یا علت مشخص نیست، تکرار نکنید.";
   if (codeOf(row) === "14")
     return "پنل لینک را رد کرده است. متن بدون لینک را بازبینی کنید.";
   if (codeOf(row) === "2" && state === "rejected")
