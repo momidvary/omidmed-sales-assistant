@@ -8,6 +8,7 @@
 import { purchaseCycleDays, RECENT_CONTACT_DAYS } from "./followup-need";
 import { isServiceLine } from "@/lib/products/service-lines";
 import { persianLetters } from "@/lib/search/normalize";
+import { privateItem } from "@/lib/sms/patterns";
 import { smsGreetingName } from "@/lib/sms/greeting";
 
 import { isDue, purchaseLikelihood, reminderLead, timingReason, timingSignal, type Likelihood, type NeedPrediction } from "./purchase-timing";
@@ -394,7 +395,7 @@ export function rankSmsTargets(
 
 /** Short product name that fits a sentence. */
 function productPhrase(product: string | null) {
-  if (!product) return "لوازم مصرفی فیزیوتراپی";
+  if (!product || privateItem(product)) return "لوازم مصرفی فیزیوتراپی";
   const name = persianLetters(product);
   return name.length > 40 ? `${name.slice(0, 38)}…` : name;
 }

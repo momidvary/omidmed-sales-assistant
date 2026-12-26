@@ -37,6 +37,10 @@ const pageSize = 30;
 const fields =
   "id,customer_id,source,mode,recipient,provider_rec_id,request_success,provider_status,delivery_status,created_at,retry_of";
 
+function isCodeSeven(row: DeliveryRow) {
+  return row.mode === "pattern" && receiptState(row) === "rejected" && /کد خطا 7\b/.test(row.provider_status ?? "");
+}
+
 export default async function SmsPage({
   searchParams,
 }: {
@@ -70,6 +74,7 @@ export default async function SmsPage({
   const tabs = [
     ["all", "همه", all.length],
     ["failed", "نرسیده و ردشده", counts.failed],
+    ["template", "از ردشده‌ها، کد ۷", all.filter(isCodeSeven).length],
     ["blocked", "تبلیغات مسدود", counts.blocked],
     ["unknown", "نامشخص", counts.unknown],
     ["pending", "در انتظار", counts.pending],
@@ -78,6 +83,7 @@ export default async function SmsPage({
   const view = tabs.find(([v]) => v === params.view)?.[0] ?? "all";
   const filtered = all.filter((row) => {
     const state = receiptState(row);
+    if (view === "template") return isCodeSeven(row);
     if (isBlocked(row)) return view === "all" || view === "blocked";
     return (
       view === "all" ||
@@ -213,6 +219,9 @@ export default async function SmsPage({
             </p>
           )}
           {view === "blocked" && <p className={styles.help}>برای این شماره‌ها دریافت تبلیغات مسدود است. پیام تبلیغاتی را تکرار نکنید.</p>}
+          {view === "template" && (
+            <p className={styles.help}>پنل این پیام‌ها را نپذیرفت. متن الگو و نام اقلام را بررسی کنید. برای سفارش‌های حساس تعداد ردیف‌ها نمایش داده می‌شود. هیچ سفارش قبلی دوباره پیامک نمی‌شود.</p>
+          )}
           {view === "failed" && (
             <p className={styles.help}>
               فقط پیام‌های واجد شرایط، پس از بررسی متن و تأیید شما امکان یک بار ارسال مجدد دارند.
