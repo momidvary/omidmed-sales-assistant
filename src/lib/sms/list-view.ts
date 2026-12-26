@@ -16,3 +16,18 @@ export function displayedList(serverList: ListViewTarget[], visibleIds: string[]
   if (items.length !== visibleIds.length) return null;
   return items.map((item, index) => ({ ...item, position: index + 1 }));
 }
+
+// A generic panel refusal can affect the whole line. Stop this confirmation
+// here so continuing with the remaining recipients needs a fresh decision.
+export async function sendDailyQueue<T>(
+  queue: T[],
+  send: (target: T) => Promise<boolean | "refused">,
+) {
+  let refresh = false;
+  for (const [index, target] of queue.entries()) {
+    const result = await send(target);
+    if (result === "refused") return { refresh: true, remaining: queue.length - index - 1 };
+    if (result) refresh = true;
+  }
+  return { refresh, remaining: 0 };
+}

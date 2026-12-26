@@ -33,6 +33,11 @@ function codeOf(row: DeliveryRow) {
   return row.provider_status?.match(/\(کد (-?\d+)\)$/)?.[1] ?? null;
 }
 
+export function isTextRejection11(row: Pick<DeliveryRow, "mode" | "delivery_status" | "provider_status">) {
+  return row.mode === "simple" && row.delivery_status === "rejected" &&
+    row.provider_status?.endsWith("(کد 11)") === true;
+}
+
 export function failureHint(row: DeliveryRow) {
   const state = receiptState(row);
   if (state === "delivered") return "تحویل این پیام تأیید شده است.";
@@ -53,6 +58,8 @@ export function failureHint(row: DeliveryRow) {
       return "کد ۷، متن یا متغیرهای الگو را در پنل بررسی کنید. اگر نام کالای حساس در پیام است، برای حفظ حریم خصوصی فقط تعداد ردیف‌ها را بنویسید. پیش از هر اقدام وضعیت سفارش را ببینید.";
     return "وضعیت فعلی فاکتور و الگوی مربوط را در پرونده بررسی کنید.";
   }
+  if (isTextRejection11(row))
+    return "کد ۱۱ علت دقیق را مشخص نمی‌کند. در ملی پیامک، بخش «توسعه‌دهندگان»، لاگ فراخوانی وب‌سرویس را با ساعت و شمارهٔ گیرنده پیدا کنید. تا رفع مشکل دوباره نفرستید.";
   if (codeOf(row) === "14")
     return "پنل لینک را رد کرده است. متن بدون لینک را بازبینی کنید.";
   if (codeOf(row) === "2" && state === "rejected")

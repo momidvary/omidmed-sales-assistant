@@ -6,7 +6,7 @@ import { useEffect, useRef, useState, useTransition } from "react";
 
 import type { Likelihood } from "@/lib/sales/purchase-timing";
 import type { DismissalChoice, DismissedCustomer } from "@/lib/sms/daily-dismissals";
-import type { ListViewTarget } from "@/lib/sms/list-view";
+import { sendDailyQueue, type ListViewTarget } from "@/lib/sms/list-view";
 import { setDailySmsDismissal } from "./actions";
 import styles from "./today.module.css";
 
@@ -67,6 +67,8 @@ function saveContact(value: string) {
   }
 }
 
+class RejectedText extends Error {}
+
 async function postJson(url: string, body: unknown) {
   const response = await fetch(url, {
     method: "POST",
@@ -74,6 +76,9 @@ async function postJson(url: string, body: unknown) {
     body: JSON.stringify(body),
   });
   const data = (await response.json().catch(() => ({}))) as Record<string, unknown>;
+  if (!response.ok && data.code === "SMS_REJECTED_11") {
+    throw new RejectedText(String(data.warning ?? data.error ?? "کد ۱۱، ارسال متنی رد شد."));
+  }
   if (!response.ok) throw new Error(String(data.error ?? "درخواست انجام نشد."));
   return data;
 }
@@ -102,6 +107,7 @@ export default function TodaySmsList({
   const selected = (target: TodayTarget) =>
     choices[target.customerId] ?? (target.likelihood === "high" && target.kind === "reorder");
   const [sent, setSent] = useState<Set<string>>(() => new Set());
+  const [pauseNotice, setPauseNotice] = useState("");
   const [historyWarning, setHistoryWarning] = useState<string | null>(null);
   const [viewWarning, setViewWarning] = useState(false);
   const [results, setResults] = useState<Record<string, Result>>({});
@@ -176,6 +182,9 @@ export default function TodaySmsList({
   const sendFeedback = (
     <>
       {sent.size > 0 && <p className={styles.sentNote} role="status">{number.format(sent.size)} پیامک در این صفحه به سرویس ارسال شد.</p>}
+      {pauseNotice && <p className={styles.error} role="alert">{pauseNotice}{" "}
+        <Link href="/sms?view=code11&range=today">مشاهدهٔ خطاهای امروز</Link>
+      </p>}
       {historyWarning && <p className={styles.error} role="alert">{historyWarning}</p>}
       {viewWarning && <p className={styles.error} role="status">ثبت این نمایش برای گزارش دقت هنوز تأیید نشده است. دوباره تلاش می‌شود.</p>}
     </>
@@ -237,7 +246,7 @@ export default function TodaySmsList({
 
   const finalText = (target: TodayTarget) => textOf(target).replaceAll("{contact}", contact.trim());
 
-  async function send(target: TodayTarget) {
+  async function send(target: TodayTarget): Promise<boolean | "refused"> {
     const channel = channelOf(target);
     if (!contact.trim()) {
       setResults((current) => ({
@@ -278,6 +287,11 @@ export default function TodaySmsList({
       setSent((current) => new Set(current).add(target.customerId));
       return true;
     } catch (error) {
+      if (error instanceof RejectedText) {
+        setPauseNotice(`${target.name}، ${error.message}`);
+        setChoices(current => ({ ...current, [target.customerId]: false }));
+        return "refused";
+      }
       setResults((current) => ({
         ...current,
         [target.customerId]: { ok: false, text: error instanceof Error ? error.message : "ارسال انجام نشد." },
@@ -290,18 +304,15 @@ export default function TodaySmsList({
     setBusy(target.customerId);
     const ok = await send(target);
     setBusy(null);
-    if (ok) router.refresh();
+    if (ok !== false) router.refresh();
   }
 
   async function sendSelected() {
     setBusy("all");
-    let anySent = false;
-    for (const target of visible) {
-      if (!selected(target)) continue;
-      if (await send(target)) anySent = true;
-    }
+    const { refresh, remaining } = await sendDailyQueue(visible.filter(selected), send);
+    if (remaining) setPauseNotice(note => `${note} ارسال گروهی متوقف شد. برای ${number.format(remaining)} نفر بعدی درخواستی ثبت نشد.`);
     setBusy(null);
-    if (anySent) router.refresh();
+    if (refresh) router.refresh();
   }
 
   async function suggest(target: TodayTarget) {

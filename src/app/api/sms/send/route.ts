@@ -177,7 +177,7 @@ export async function POST(request: Request) {
     if (block) return NextResponse.json({ error: block.error }, { status: block.status });
     if (body.fromDailyList === true && customerId) {
       const stale = await staleDailySelection(supabase, team.ownerId, customerId, mobile, clientRequestId);
-      if (stale) return NextResponse.json({error:stale.error},{status:stale.status});
+      if (stale) return NextResponse.json({error:stale.error, code:stale.code},{status:stale.status});
     }
   }
 
@@ -294,12 +294,14 @@ export async function POST(request: Request) {
     providerResult.status ||
     "سرویس ملی پیامک، ارسال را نپذیرفت.";
 
+  const code = !providerResult.success && rejectionMessage.endsWith("(کد 11)") ? "SMS_REJECTED_11" : undefined;
   const logError = !await saveSmsResult(supabase, team.ownerId, pending.id, providerResult);
 
   if (logError) {
     return NextResponse.json(
       {
         success: providerResult.success,
+        code,
         recId: providerResult.recId,
         error: providerResult.success
           ? undefined
@@ -325,6 +327,7 @@ export async function POST(request: Request) {
   return NextResponse.json(
     {
       success: providerResult.success,
+      code,
       messageId: pending.id,
       recId: providerResult.recId,
       status: providerResult.status,

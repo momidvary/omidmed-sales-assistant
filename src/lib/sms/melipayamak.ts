@@ -336,7 +336,7 @@ const panelReasons: Record<string, string> = {
   "6": "پنل در حال به‌روزرسانی است.",
   "7": "متن حاوی واژهٔ فیلترشده است.",
   "9": "ارسال از این خط عمومی مجاز نیست.",
-  "11": "ارسال نشد.",
+  "11": "ملی پیامک ارسال را رد کرد. علت دقیق را در لاگ وب‌سرویس بررسی کنید.",
   "14": "پنل لینک داخل پیام را نپذیرفت.",
   "15": "عبارت لغو پیامک لازم است.",
   "18": "شمارهٔ گیرنده معتبر نیست.",
@@ -377,8 +377,13 @@ export async function sendTrackedSms(input: { sender: string; to: string; text: 
     return { success: true, recId: value, status: "پذیرفته شد، منتظر گزارش تحویل" };
   }
   if (!/^-?\d{1,3}$/.test(value) || value === "-10") throw uncertain();
+  // RetStatus describes the web service call. Value describes the send.
+  // Never save free-form diagnostics, which may echo credentials or message text.
+  const ret = String(json.RetStatus ?? "").trim();
+  const diagnostic = value === "11" && /^-?\d{1,3}$/.test(ret)
+    ? ` [RetStatus=${ret}]` : "";
   return { success: false, recId: null,
-    status: `${panelReasons[value] ?? "پنل ارسال را نپذیرفت."} (کد ${value})` };
+    status: `${panelReasons[value] ?? "پنل ارسال را نپذیرفت."}${diagnostic} (کد ${value})` };
 }
 
 export function patternSendingConfigured(env: Record<string, string | undefined> = process.env) {

@@ -199,8 +199,8 @@ test("today's SMS list drops sent customers and refreshes to bring in the next o
   const { readFileSync } = await import("node:fs");
   const list = readFileSync("src/app/sms/today/today-sms-list.tsx", "utf8");
   assert.match(list, /targets\.filter\(\(target\) => !sent\.has\(target\.customerId\)\)/);
-  assert.match(list, /if \(ok\) router\.refresh\(\)/);
-  assert.match(list, /if \(anySent\) router\.refresh\(\)/);
+  assert.match(list, /if \(ok !== false\) router\.refresh\(\)/);
+  assert.match(list, /if \(refresh\) router\.refresh\(\)/);
   const page = readFileSync("src/app/sms/today/page.tsx", "utf8");
   assert.match(page, /loadTodayTargets\(supabase, limit, now\)/, "the display limit and snapshot use the same ranking date");
   const load = readFileSync("src/app/sms/today/load.ts", "utf8");
@@ -224,6 +224,8 @@ test("today's SMS list backfills after sending and keeps recipients out on the n
     sent_at: string | null;
     request_success: boolean;
     delivery_status: string;
+    mode?: string;
+    provider_status?: string;
   }> = [];
   let historyReadFails = false;
   let dismissalReadFails = false;
@@ -264,6 +266,15 @@ test("today's SMS list backfills after sending and keeps recipients out on the n
   assert.equal(hiddenThrough("month", nearMidnight), "2026-11-17");
   assert.equal(hiddenThrough("restore", now), null);
   const nextDay = new Date(now.getTime() + 86_400_000);
+  history.push({
+    customer_id: "another-holoo-record", recipient: "+98 912 000 0000", created_at: now.toISOString(),
+    sent_at: null, request_success: false, delivery_status: "rejected", mode:"simple", provider_status:"ارسال نشد. (کد 11)",
+  });
+  const held = await loadTodayTargets(supabase, 20, now);
+  assert.equal(held.skipped["کد ۱۱"],1);
+  assert.deepEqual(held.items.map(t => t.customerId), customers.slice(1,21).map(c => c.id));
+  assert.equal((await loadTodayTargets(supabase, 20, nearMidnight)).items[0].customerId, customers[0].id);
+  history.pop();
   hidden.push({ ...customers[0], daily_sms_hidden_through: hiddenThrough("today", now)! });
   const skippedToday = await loadTodayTargets(supabase, 20, now);
   assert.deepEqual(skippedToday.items.map(t => t.customerId), customers.slice(1, 21).map(c => c.id));
@@ -396,4 +407,17 @@ test("among customers about to run out, the likelier buyer comes first whatever 
   assert.deepEqual([likely.likelihood, unlikely.likelihood, other.likelihood], ["high", "low", null]);
   assert.ok(unlikely.score > likely.score);
   assert.deepEqual(rankSmsTargets([other, unlikely, likely]).map((target) => target.customer.id), ["likely", "unlikely", "other"]);
+});
+
+test("the confirmed daily queue pauses at the first panel refusal; no implicit retry or skipped recipient send", async () => {
+  const {sendDailyQueue} = await import("../src/lib/sms/list-view");
+  const calls: number[] = [];
+  const result = await sendDailyQueue([1,2,3,4], async n => {
+    calls.push(n);
+    return n === 2 ? "refused" : true;
+  });
+  assert.deepEqual(calls, [1,2]);
+  assert.deepEqual(result, {refresh:true,remaining:2});
+  assert.deepEqual(await sendDailyQueue([1],async () => true),{refresh:true,remaining:0});
+  assert.deepEqual(await sendDailyQueue([1],async () => false),{refresh:false,remaining:0});
 });

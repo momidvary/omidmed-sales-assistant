@@ -73,15 +73,23 @@ test("first list per day, each buyer once per week, day 1 through 7 and complete
 
 test("stale daily lists cannot resend after another tab sent or an invoice arrived", async () => {
   const {staleDailySelection} = await import("../src/lib/sms/daily-dismissals");
-  const check = (sms: string | null, bought: boolean, fail=false) => {
+  const check = (sms: string | null, bought: boolean, fail=false, refused=false) => {
     const db = {from(table:string){
-      const rows = table === "sms_messages" ? (sms ? [{client_request_id:sms}] : []) : (bought ? [{id:1}] : []);
+      let rows = table === "sms_messages" ? (sms ? [{client_request_id:sms}] : []) : (bought ? [{id:1}] : []);
       return {select(){return this;},eq(){return this;},or(){return this;},gt(){return this;},order(){return this;},
+        gte(){return this;},
+        like(field:string, pattern:string){
+          assert.equal(field,"provider_status");
+          assert.equal(pattern,"%(کد 11)");
+          rows=refused?[{id:2}]:[];
+          return this;
+        },
         limit(){return {data:rows,error:fail};}};
     }} as unknown as Parameters<typeof staleDailySelection>[0];
     return staleDailySelection(db,"owner","buyer","09120000000","same",now);
   };
   assert.equal(await check("same",false),null);
+  assert.equal((await check(null,false,false,true))?.code,"SMS_REJECTED_11");
   assert.equal((await check("other",false))?.status,409);
   assert.equal((await check(null,true))?.status,409);
   assert.equal((await check(null,false,true))?.status,503);
