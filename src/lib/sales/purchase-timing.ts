@@ -3,12 +3,12 @@
 //
 // Customer stock counts and a known reorder point take precedence over:
 // - product run-out: from how much of a product they buy and how fast it is
-//   used up (a double order lasts twice as long);
+//   used up, with partial scaling for changes in quantity;
 // - purchase cycle: the median gap between purchase days, which one unusual
 //   gap does not distort the way an average does.
 
 import { tehranDateKey } from "@/lib/finance/metrics";
-import { identifyProducts, productFamily, reorderUnitKey, unitOrders, type ItemPurchase, type ReorderUnit } from "./reorder-unit";
+import { INFERRED_PACK, inferPackLines, needlePackSize, identifyProducts, productFamily, reorderUnitKey, unitOrders, type ItemPurchase, type ReorderUnit } from "./reorder-unit";
 export type { ItemPurchase } from "./reorder-unit";
 
 const DAY_MS = 86_400_000;
@@ -51,6 +51,10 @@ export type NeedPrediction = {
   reorderAt?: number;
   /** Distinct purchase days in the last 180 days, of any product. */
   recentPurchases?: number;
+  /** Distinct purchase days in the last 90 days. */
+  activeDays?: number;
+  /** Whether this forecast is specific to the customer's chosen unit. */
+  configuredUnit?: boolean;
 };
 
 function dayIndex(date: string) {
@@ -155,17 +159,19 @@ function pastError(orders: Order[], weight = 1) {
   return errors.length >= 2 ? Math.round(median(errors)) : null;
 }
 
-export function productRunOut(items: ItemPurchase[], lastPurchaseDate?: string) {
+export function productRunOut(items: ItemPurchase[], lastPurchaseDate?: string, asOf?: number) {
   const byProduct = new Map<string, Map<number, number>>();
   const labels = new Map<string, { date: string; name: string }>();
   const weights = new Map<string, number>();
-  for (const item of identifyProducts(items)) {
+  for (const item of inferPackLines(identifyProducts(items))) {
     const family = productFamily(item.key);
     const key = family?.key ?? item.key;
-    if (family && !family.comparable) weights.set(key, 0);
+    const units = key === "family:04" ? needlePackSize(item.product) : 1;
+    // Any unknown pack in this series means we can only compare dates.
+    if (!units) weights.set(key, 0);
     const days = byProduct.get(key) ?? new Map<number, number>();
     const day = dayIndex(item.date);
-    days.set(day, (days.get(day) ?? 0) + item.quantity);
+    days.set(day, (days.get(day) ?? 0) + item.quantity * (units ?? 1));
     byProduct.set(key, days);
     const latest = labels.get(key);
     if (!latest || latest.date <= item.date) {
@@ -192,6 +198,17 @@ export function productRunOut(items: ItemPurchase[], lastPurchaseDate?: string) 
       best = candidate;
       continue;
     }
+    // A once-due item must not mask another product entering its reorder window.
+    if (asOf !== undefined && candidate.purchases >= 3 && best.purchases >= 3) {
+      const current = (v: { lastDay: number; intervalDays: number }) => {
+        const left = v.lastDay + v.intervalDays - asOf;
+        return left >= -7 && left <= reminderLead(v);
+      };
+      if (current(candidate) !== current(best)) {
+        if (current(candidate)) best = candidate;
+        continue;
+      }
+    }
     // Products bought three or more times are more reliable; among equals,
     // the one that runs out first decides.
     const reliable = candidate.purchases >= 3;
@@ -216,7 +233,9 @@ export function predictNeed(input: NeedInput): NeedPrediction | null {
   const asOf = tehranDateKey(input.now);
   const since = dayIndex(asOf) - RECENT_PURCHASE_DAYS;
   const recent = new Set(input.invoiceDates.filter(date => date <= asOf).map(dayIndex).filter(day => day > since));
-  return { ...prediction, recentPurchases: recent.size };
+  const activeSince = dayIndex(asOf) - 90;
+  const activeDays = [...recent].filter(d => d > activeSince).length;
+  return { ...prediction, recentPurchases: recent.size, activeDays, configuredUnit: !!input.unit };
 }
 
 function forecastNeed(input: NeedInput): NeedPrediction | null {
@@ -257,7 +276,15 @@ function forecastNeed(input: NeedInput): NeedPrediction | null {
   const lastDate = invoiceDates.reduce((latest, date) => date > latest ? date : latest);
   const lastDay = dayIndex(lastDate);
   const cycle = purchaseCycle(invoiceDates);
-  const runOut = items.length ? productRunOut(items, lastDate) : null;
+  const runOut = items.length ? productRunOut(items, lastDate, today) : null;
+  // Mixed baskets can alternate. Use a customer-level reminder only if a
+  // distinct, frequent cycle is due and the selected SKU is already stale.
+  if (runOut && cycle && cycle.purchases >= 5 && cycle.medianDays <= 45 &&
+      runOut.lastDay + runOut.intervalDays < today - 7 &&
+      cycle.medianDays + lastDay >= today - 7 &&
+      cycle.medianDays + lastDay <= today + reminderLead({intervalDays:cycle.medianDays})) {
+    return { ...build("cycle", lastDay, cycle.medianDays, cycle.regular, null), intervals: cycle.purchases - 1 };
+  }
   // A product bought three or more times is the most specific signal; one
   // bought twice still beats a cycle built from a single gap.
   if (runOut && (runOut.purchases >= 3 || !cycle || cycle.purchases < 3)) {
@@ -286,15 +313,22 @@ export function isDue(prediction: NeedPrediction) {
 export type Likelihood = "high" | "medium" | "low";
 
 /**
- * How likely a due customer is to buy soon. Replaying the year up to December
- * 2026, 61% of "high", 33% of "medium" and 18% of "low" bought within 14 days.
- * How often someone buys decided this; how steady the gaps were did not.
+ * Relative priority, never an individual purchase probability.
  */
 export function purchaseLikelihood(prediction: NeedPrediction): Likelihood | null {
   if (!isDue(prediction)) return null;
   // A counted stock is a measurement, not a guess from the calendar.
-  if (prediction.basis === "stock") return "high";
+  if (prediction.basis === "stock") return prediction.daysToDue < -7 ? "medium" : "high";
   const recent = prediction.recentPurchases ?? 0;
+  if (prediction.activeDays != null) {
+    // Limit strong predictions to customers still ordering frequently.
+    const active = prediction.activeDays;
+    if (prediction.basis === "product" && prediction.intervalDays <= 45 &&
+        recent >= 5 && active >= 2 && prediction.errorDays != null &&
+        prediction.errorDays <= 10) return "high";
+    if (recent >= 3 && active >= 1 && prediction.intervalDays <= 70) return "medium";
+    return "low";
+  }
   if (prediction.intervalDays <= 45 && recent >= 5) return "high";
   return prediction.intervalDays <= 70 && recent >= 3 ? "medium" : "low";
 }
@@ -330,9 +364,10 @@ export function timingReason(prediction: NeedPrediction) {
     return `موعد تقریبی سفارش ${product} ${when}، بر اساس موجودی گزارش‌شده و آستانهٔ سفارش ${persianNumber.format(prediction.reorderAt!)}`;
   }
   if (basis === "product") {
+    const recipe = prediction.productKey === INFERRED_PACK ? "، الگوی احتمالی ۲ جفت پد، ۱ ملحفه و ۱ کیف در یک فاکتور" : "";
     const error = prediction.errorDays == null ? "" : `؛ میانهٔ خطای پیش‌بینی‌های قبلی ${persianNumber.format(prediction.errorDays)} روز`;
     const evidence = prediction.intervals ? ` (بر اساس ${persianNumber.format(prediction.intervals)} فاصلهٔ خرید)` : "";
-    return `موعد تقریبی سفارش ${product} ${when}${evidence}${error}`;
+    return `موعد تقریبی سفارش ${product} ${when}${recipe}${evidence}${error}`;
   }
   if (basis === "cycle") {
     return `${persianNumber.format(daysSinceLast)} روز از آخرین خرید گذشته؛ معمولاً هر ${persianNumber.format(
@@ -340,4 +375,17 @@ export function timingReason(prediction: NeedPrediction) {
     )} روز خرید می‌کند${regular ? " (منظم)" : ""}`;
   }
   return `${persianNumber.format(daysSinceLast)} روز از اولین روز خرید گذشته است. برای تخمین موعد سفارش بعدی هنوز سابقهٔ تکرار خرید کافی نیست.`;
+}
+
+/** Order comparable opportunities by repeat evidence, then business value. */
+export function reorderPriority(x: NeedPrediction) {
+  if (!isDue(x)) return 0;
+  if (x.basis === "stock") return 100;
+  const frequency = 2 * Math.min(x.recentPurchases ?? 0, 10) + 2 * Math.min(x.activeDays ?? 0, 6);
+  const close = Math.max(0, 9 - Math.abs(x.daysToDue - 3));
+  const evidence = Math.min(10, x.intervals ?? 0);
+  // Favor repeated, short, accurate series over a high overall order count.
+  const history = x.basis === "product" ? 14 / (1 + (x.errorDays ?? 28) / 7) : 0;
+  const pace = 18 / (1 + x.intervalDays / 14);
+  return Math.round(frequency + close + evidence + history + pace + (x.configuredUnit ? 5 : 0));
 }

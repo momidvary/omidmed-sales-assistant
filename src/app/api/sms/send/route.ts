@@ -1,6 +1,6 @@
 import { saveSmsResult } from "@/lib/sms/save-result";
 import { getTeamContext } from "@/lib/team";
-import { dailySmsSendBlock } from "@/lib/sms/daily-dismissals";
+import { dailySmsSendBlock, staleDailySelection } from "@/lib/sms/daily-dismissals";
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { addTehranDaysAtTen } from "@/lib/campaigns/constants";
@@ -175,6 +175,10 @@ export async function POST(request: Request) {
   if (body.fromDailyList === true || retryOf || isIntroduction) {
     const block = await dailySmsSendBlock(supabase, customerId, mobile);
     if (block) return NextResponse.json({ error: block.error }, { status: block.status });
+    if (body.fromDailyList === true && customerId) {
+      const stale = await staleDailySelection(supabase, team.ownerId, customerId, mobile, clientRequestId);
+      if (stale) return NextResponse.json({error:stale.error},{status:stale.status});
+    }
   }
 
   const usePanel = hasPanelCredentials();

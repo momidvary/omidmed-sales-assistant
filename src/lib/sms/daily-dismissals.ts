@@ -1,3 +1,4 @@
+import { DUE_SMS_GAP_DAYS } from "@/lib/sales/sms-targets";
 import { tehranDateKey } from "@/lib/finance/metrics";
 import { readHistory } from "@/lib/supabase/read-history";
 import type { createClient } from "@/lib/supabase/server";
@@ -36,5 +37,31 @@ export async function dailySmsSendBlock(supabase: Supabase, customerId: string |
   if (hidden.keys.has(customerId ?? "") || hidden.keys.has(mobile)) {
     return { status: 409, error: "این مشتری از پیامک‌های امروز کنار گذاشته شده است. فهرست را به‌روز کنید." };
   }
+  return null;
+}
+
+// A list can stay open while another seller sends a message or Holoo imports
+// a sale. Recheck before reserving either a pattern or a free-text reminder.
+export async function staleDailySelection(
+  db: Supabase, owner: string, customer: string, mobile: string, requestId: string,
+  now = new Date(),
+) {
+  const cutoff = new Date(now.getTime() - DUE_SMS_GAP_DAYS * 86400000).toISOString();
+  const [history, invoices] = await Promise.all([
+    db.from("sms_messages").select("id,client_request_id")
+      .eq("owner_id", owner).or(`customer_id.eq.${customer},recipient.eq.${mobile}`)
+      .or("request_success.eq.true,delivery_status.eq.unknown")
+      .or(`sent_at.gte.${cutoff},and(sent_at.is.null,created_at.gte.${cutoff})`)
+      .order("created_at", { ascending: false }).limit(2),
+    db.from("invoices").select("id").eq("owner_id", owner).eq("customer_id", customer)
+      .eq("invoice_date", tehranDateKey(now)).gt("total_amount", 0)
+      .or("holo_is_deleted.is.null,holo_is_deleted.eq.false").limit(1),
+  ]);
+  if (history.error || invoices.error)
+    return { status: 503, error: "سابقهٔ خرید و پیامک تأیید نشد. فهرست را تازه کنید." };
+  if (history.data?.some(row => row.client_request_id !== requestId))
+    return { status: 409, error: "برای این شماره یا پرونده به‌تازگی پیامک ثبت شده است. دوباره نفرستید." };
+  if (invoices.data?.length)
+    return { status: 409, error: "امروز خرید جدیدی در هلو ثبت شده است. فهرست را تازه کنید." };
   return null;
 }

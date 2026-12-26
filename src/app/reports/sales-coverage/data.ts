@@ -1,4 +1,4 @@
-import { evaluateSalesCoverage, type CoverageInput, type CoverageSnapshot, type CoverageTouch } from "@/lib/sales-coverage";
+import { observedPrecision, evaluateSalesCoverage, type CoverageInput, type CoverageSnapshot, type CoverageTouch } from "@/lib/sales-coverage";
 import { tehranDateKey } from "@/lib/finance/metrics";
 import { DAILY_SMS_TARGETS } from "@/lib/sales/sms-targets";
 import { readHistory } from "@/lib/supabase/read-history";
@@ -52,6 +52,8 @@ function salesSms(row: Sms) {
 export async function loadCoverage(supabase: Client, start: string, end: string) {
   const sinceDay = shiftDay(start, -7);
   const range = tehranDateRange(sinceDay, end);
+  const today = tehranDateKey(new Date());
+  // A later Holoo invoice provides a conservative data watermark even on holidays.
   const since = range.start!.toISOString();
   const until = range.endExclusive!.toISOString();
   const [customers, invoices, items, views, followups, sms] = await Promise.all([
@@ -60,7 +62,7 @@ export async function loadCoverage(supabase: Client, start: string, end: string)
     readHistory<CoverageInput["invoices"][number]>((from, to) =>
       supabase.from("invoices").select("id,customer_id,invoice_date,total_amount,created_at")
         .in("source", ["holo_agent", "holo_qrp"]).or("holo_is_deleted.is.null,holo_is_deleted.eq.false")
-        .lte("invoice_date", end).order("id").range(from, to)),
+        .gt("total_amount", 0).lte("invoice_date", today).order("id").range(from, to)),
     readHistory<CoverageInput["items"][number]>((from, to) =>
       supabase.from("invoice_items").select("invoice_id,product_name,holo_article_code,quantity,invoices!inner()")
         .lte("invoices.invoice_date", end).in("invoices.source", ["holo_agent", "holo_qrp"]).order("id").range(from, to)),
@@ -90,10 +92,11 @@ export async function loadCoverage(supabase: Client, start: string, end: string)
   ).sort((a, b) => b.followup_at.localeCompare(a.followup_at)).map(row => ({
     id: row.customer_id, name: names.get(row.customer_id) ?? "مشتری", day: tehranDateKey(new Date(row.followup_at)),
   }));
-  const dates = invoices.rows.map(invoice => invoice.invoice_date).sort();
+  const dates = invoices.rows.filter(row => row.invoice_date <= end).map(invoice => invoice.invoice_date).sort();
 
   return {
-    result: evaluateSalesCoverage({ start, end, invoices: invoices.rows, items: items.rows, customers: customers.rows, snapshots, touches }),
+    precision: views.error ? null : observedPrecision(snapshots, invoices.rows, start, end, today),
+    result: evaluateSalesCoverage({ start, end, invoices: invoices.rows.filter(row => row.invoice_date <= end), items: items.rows, customers: customers.rows, snapshots, touches }),
     viewsUnavailable: views.error, touchesUnavailable: touches === null, stockResponses,
     firstInvoice: dates.at(0), lastInvoice: dates.at(-1),
   };

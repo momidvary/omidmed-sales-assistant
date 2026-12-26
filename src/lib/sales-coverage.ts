@@ -1,6 +1,6 @@
 import { tehranDateKey } from "./finance/metrics";
 import { predictNeed } from "./sales/purchase-timing";
-import { identifyProducts, isReorderUnit, productFamily, reorderUnitKey, unitOrders, type ItemPurchase } from "./sales/reorder-unit";
+import { inferPackLines, identifyProducts, isReorderUnit, productFamily, reorderUnitKey, unitOrders, type ItemPurchase } from "./sales/reorder-unit";
 import { DAILY_SMS_TARGETS, exclusionReason, rankSmsTargets, rfmScores, salesThresholds, salesTrend, scoreSmsTarget, type TargetCustomer } from "./sales/sms-targets";
 
 export type CoverageInvoice = { id: string; customer_id: string; invoice_date: string; total_amount: number | string; created_at?: string | null };
@@ -127,7 +127,7 @@ function repeatsForCustomer(customerId: string, group: History, customer: Covera
       const past = [...days.keys()].filter(d => d < day).sort().at(-1);
       if (past) previous.set(key, past);
     } else {
-      for (const item of goods) {
+      for (const item of inferPackLines(goods)) {
         const key = productKey(item.key);
         if (item.date === day) ordered.set(key, productFamily(item.key)?.label ?? item.product);
         else if (item.date > (previous.get(key) ?? "")) previous.set(key, item.date);
@@ -203,4 +203,40 @@ export function evaluateSalesCoverage(input: CoverageInput): CoverageReport {
     replayed: events.filter(e => e.replayDay).length,
     contacted: input.touches === null ? null : events.filter(e => e.touchDay).length,
     snapshotDays: snapshots.size, windowDays: Math.round((Date.parse(end) - Date.parse(firstDay)) / DAY_MS) };
+}
+
+/** One exposure per customer per selected week, in the first non-empty
+ * top 20 of each Tehran day. A same-day invoice may predate the view.
+ * Count only complete seven-day outcomes, never a partial week as failure.
+ */
+export function observedPrecision(
+  snapshots: CoverageSnapshot[], invoices: CoverageInvoice[],
+  start: string, end: string, today: string,
+) {
+  const firstView = new Map<string, CoverageSnapshot>();
+  for (const view of snapshots) {
+    if (view.day < start || view.day > end || !view.items.length) continue;
+    const existing = firstView.get(view.day);
+    if (!existing || Date.parse(view.at!) < Date.parse(existing.at!)) firstView.set(view.day, view);
+  }
+  const first = new Map<string, string>();
+  for (const day of [...firstView.keys()].sort()) {
+    for (const item of firstView.get(day)!.items.slice(0, DAILY_SMS_TARGETS)) {
+      if (!first.has(item.customerId)) first.set(item.customerId, day);
+    }
+  }
+  const purchases = new Map<string, string[]>();
+  let lastInvoice = "";
+  for (const row of invoices) {
+    if (!(Number(row.total_amount) > 0) || row.invoice_date > today) continue;
+    if (row.invoice_date > lastInvoice) lastInvoice = row.invoice_date;
+    if (first.has(row.customer_id)) add(purchases, row.customer_id, row.invoice_date);
+  }
+  let buyers = 0, pending = 0;
+  for (const [id, day] of first) {
+    const until = shift(day, 7);
+    if (until >= today || until > lastInvoice) { pending++; continue; }
+    if (purchases.get(id)?.some(date => date > day && date <= until)) buyers++;
+  }
+  return { buyers, pending, evaluated: first.size - pending, days: firstView.size };
 }

@@ -11,7 +11,7 @@ import { persianLetters } from "@/lib/search/normalize";
 import { privateItem } from "@/lib/sms/patterns";
 import { smsGreetingName } from "@/lib/sms/greeting";
 
-import { isDue, purchaseLikelihood, reminderLead, timingReason, timingSignal, type Likelihood, type NeedPrediction } from "./purchase-timing";
+import { reorderPriority, isDue, purchaseLikelihood, reminderLead, timingReason, timingSignal, type Likelihood, type NeedPrediction } from "./purchase-timing";
 
 export const DAILY_SMS_TARGETS = 20;
 /** A customer gets at most one SMS in this many days. */
@@ -123,6 +123,7 @@ export type SmsTarget = {
   score: number;
   /** Set only when about to run out; these come first, the likeliest buyers on top. */
   likelihood: Likelihood | null;
+  readiness?: number;
   reasons: string[];
   topProduct: string | null;
   note: string | null;
@@ -161,6 +162,8 @@ export function exclusionReason(
   if (customer.status === "lost") return "از دست رفته";
   if (customer.archived_at) return "بایگانی";
   if (!hasMobile) return "موبایل ندارد";
+  if (customer.days_since_last_purchase != null && numeric(customer.days_since_last_purchase) < 3 &&
+      timing?.basis !== "stock" && kind !== "scheduled" && kind !== "quote") return "خرید تازه";
   const smsAge = daysSince(signals.lastSmsAt, now);
   const reminderOpenFor = timing && isDue(timing) ? reminderLead(timing) - timing.daysToDue : null;
   const beforeReminder = reminderOpenFor !== null && smsAge >= DUE_SMS_GAP_DAYS && smsAge > reminderOpenFor + 1;
@@ -304,6 +307,9 @@ export function scoreSmsTarget(
     reasons.push("اولویت بالاتر به دلیل تکرار خرید همین کالا و نزدیکی به موعد برآوردشده");
   }
 
+  if (timing && isDue(timing) && timing.activeDays != null && timing.basis !== "stock") {
+    reasons.push(`خرید در ${persianNumber.format(timing.activeDays)} روز از ۹۰ روز گذشته و ${persianNumber.format(timing.recentPurchases ?? 0)} روز از ۱۸۰ روز گذشته`);
+  }
   let kindLabel = TARGET_KIND_LABELS[kind];
   if (kind === "first_purchase" && oneInvoice) {
     kindLabel = topShare ? "پیگیری مشتری تک‌خرید با مبلغ بالا" : "پیگیری مشتری تک‌خرید";
@@ -314,9 +320,10 @@ export function scoreSmsTarget(
     kindLabel,
     score: Math.round(score),
     likelihood: timing ? purchaseLikelihood(timing) : null,
+    readiness: timing ? reorderPriority(timing) : 0,
     reasons,
     // The product about to run out is the best thing to name in the message.
-    topProduct: timing?.product ?? signals.topProduct,
+    topProduct: timing?.basis === "cycle" ? null : timing?.product ?? signals.topProduct,
     note: signals.unpaidInvoice ? "طبق اطلاعات بانک یک فاکتور تسویه‌نشده دارد" : null,
   };
 }
@@ -382,7 +389,7 @@ export function rankSmsTargets(
   const seen = new Set<string>();
   return targets
     .filter((target): target is SmsTarget => Boolean(target))
-    .sort((a, b) => likelihoodRank(b) - likelihoodRank(a) || b.score - a.score || numeric(b.customer.total_sales) - numeric(a.customer.total_sales))
+    .sort((a, b) => likelihoodRank(b) - likelihoodRank(a) || (b.readiness ?? 0) - (a.readiness ?? 0) || b.score - a.score || numeric(b.customer.total_sales) - numeric(a.customer.total_sales))
     .filter((target) => {
       const key = phoneKey(target.customer.phone);
       if (!key) return true;
@@ -409,7 +416,7 @@ export function draftSmsText(kind: TargetKind, name: string, product: string | n
   const item = productPhrase(product);
   const texts: Record<TargetKind, string> = {
     first_purchase: `${who}، از خریدتان از امیدمد سپاسگزاریم. اگر برای سفارش بعدی به راهنمایی یا قیمت روز نیاز دارید، با {contact} در تماس باشید.`,
-    reorder: `${who}، بر اساس سفارش‌های قبلی، زمان تهیه مجدد ${item} شما فرا رسیده است. برای ثبت سفارش و قیمت روز با {contact} تماس بگیرید.`,
+    reorder: `${who}، اگر برای سفارش بعدی ${item} نیاز به تأمین دارید، در خدمتتان هستیم. برای ثبت سفارش و قیمت روز با {contact} تماس بگیرید.`,
     winback: `${who}، مدتی است از امیدمد سفارشی نداشته‌اید. اگر به ${item} یا سایر لوازم مصرفی فیزیوتراپی نیاز دارید، برای قیمت روز با {contact} تماس بگیرید.`,
     declining: `${who}، از همراهی شما با امیدمد سپاسگزاریم. اگر برای تأمین اقلام مصرفی یا دریافت قیمت روز به کمک نیاز دارید، با {contact} در تماس باشید.`,
     quote: `${who}، اگر درباره قیمتی که اعلام شد سؤالی دارید یا آماده ثبت سفارش هستید، با {contact} تماس بگیرید.`,

@@ -50,7 +50,7 @@ export default async function SalesCoverage({ searchParams }: {
 type Loaded = Awaited<ReturnType<typeof loadCoverage>>;
 type Event = Loaded["result"]["events"][number];
 
-function CoverageResults({ result, viewsUnavailable, touchesUnavailable, stockResponses, lastInvoice, selected, start, end }: Loaded & {
+function CoverageResults({ precision, result, viewsUnavailable, touchesUnavailable, stockResponses, lastInvoice, selected, start, end }: Loaded & {
   selected: (typeof views)[number][0]; start: string; end: string;
 }) {
   const byCustomer = new Map<string, Event[]>();
@@ -72,6 +72,22 @@ function CoverageResults({ result, viewsUnavailable, touchesUnavailable, stockRe
   const replayBuyers = buyers.filter(orders => orders.some(row => row.replayDay)).length;
   return (
     <>
+      {precision && (
+        <section className={`${styles.panel} ${table.block}`}>
+          <header className={styles.panelHeader}>
+            <div>
+              <h2>از پیشنهادهای این هفته چند نفر خرید کردند؟</h2>
+              {precision.evaluated > 0 ? (
+                <p><strong>{number.format(precision.buyers)} نفر از {number.format(precision.evaluated)} نفر
+                  {" · "}{(precision.buyers / precision.evaluated).toLocaleString("fa-IR", {style:"percent",maximumFractionDigits:1})}</strong>
+                  {" "}طی هفت روز بعد از اولین پیشنهادشان فاکتور خرید در هلو دارند.</p>
+              ) : <p>برای این هفته هنوز نتیجهٔ هفت‌روزهٔ قابل سنجش نداریم.</p>}
+              <p>از اولین فهرست ثبت‌شدهٔ هر روز، فقط ۲۰ نفر اول بررسی می‌شوند. هر مشتری در هفته یک‌بار شمرده می‌شود. خرید همان روز و بازه‌های ناقص در محاسبه نمی‌آیند. این نرخ، اثر ارسال پیامک را نشان نمی‌دهد.</p>
+              <p>{number.format(precision.days)} روز دارای فهرست · {number.format(precision.pending)} نفر در انتظار تکمیل بازهٔ هفت‌روزه یا به‌روزرسانی هلو</p>
+            </div>
+          </header>
+        </section>
+      )}
       {viewsUnavailable && <p role="alert" className={styles.alert}>فهرست‌های ثبت‌شده خوانده نشدند. وضعیت نمایش واقعی مشتریان نامشخص است.</p>}
       {!viewsUnavailable && result.snapshotDays === 0 && <p className={table.caption}>برای روزهای پیش از خریدهای این بازه، فهرست واقعی ثبت نشده است. پوشش واقعی این هفته هنوز قابل سنجش نیست.</p>}
       {touchesUnavailable && <p role="alert" className={styles.alert}>سابقهٔ کامل تماس و پیامک خوانده نشد. وضعیت پیگیری مشتریان نامشخص است.</p>}
