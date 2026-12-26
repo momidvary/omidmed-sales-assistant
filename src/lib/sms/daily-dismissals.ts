@@ -47,7 +47,7 @@ export async function staleDailySelection(
   now = new Date(),
 ) {
   const cutoff = new Date(now.getTime() - DUE_SMS_GAP_DAYS * 86400000).toISOString();
-  const [history, invoices] = await Promise.all([
+  const [history, invoices, refused] = await Promise.all([
     db.from("sms_messages").select("id,client_request_id")
       .eq("owner_id", owner).or(`customer_id.eq.${customer},recipient.eq.${mobile}`)
       .or("request_success.eq.true,delivery_status.eq.unknown")
@@ -56,11 +56,19 @@ export async function staleDailySelection(
     db.from("invoices").select("id").eq("owner_id", owner).eq("customer_id", customer)
       .eq("invoice_date", tehranDateKey(now)).gt("total_amount", 0)
       .or("holo_is_deleted.is.null,holo_is_deleted.eq.false").limit(1),
+    // Keep retries in the reviewed history flow, including for stale tabs.
+    db.from("sms_messages").select("id").eq("owner_id", owner)
+      .or(`customer_id.eq.${customer},recipient.eq.${mobile}`)
+      .eq("mode", "simple").eq("delivery_status", "rejected")
+      .gte("created_at", tehranDateKey(now) + "T00:00:00+03:30")
+      .like("provider_status", "%(کد 11)").limit(1),
   ]);
-  if (history.error || invoices.error)
+  if (history.error || invoices.error || refused.error)
     return { status: 503, error: "سابقهٔ خرید و پیامک تأیید نشد. فهرست را تازه کنید." };
   if (history.data?.some(row => row.client_request_id !== requestId))
     return { status: 409, error: "برای این شماره یا پرونده به‌تازگی پیامک ثبت شده است. دوباره نفرستید." };
+  if (refused.data?.length)
+    return { status: 409, code: "SMS_REJECTED_11", error: "امروز ملی پیامک این ارسال را رد کرد (کد 11). برای بررسی به تاریخچه بروید." };
   if (invoices.data?.length)
     return { status: 409, error: "امروز خرید جدیدی در هلو ثبت شده است. فهرست را تازه کنید." };
   return null;

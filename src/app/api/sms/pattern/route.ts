@@ -125,7 +125,7 @@ export async function POST(request: Request) {
     const block = await dailySmsSendBlock(supabase, customerId, mobile);
     if (block) return NextResponse.json({ error: block.error }, { status: block.status });
     const stale = await staleDailySelection(supabase, team.ownerId, customerId, mobile, clientRequestId);
-    if (stale) return NextResponse.json({error:stale.error},{status:stale.status});
+    if (stale) return NextResponse.json({error:stale.error, code:stale.code},{status:stale.status});
   }
 
   const { data: pending, error: pendingError } = await supabase

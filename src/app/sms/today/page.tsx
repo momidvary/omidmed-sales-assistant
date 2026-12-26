@@ -96,7 +96,13 @@ export default async function TodaySmsPage({
         </p>
       )}
 
-      <TodaySmsList targets={items} dismissed={dismissed} unavailableReason={unavailableReason}
+      {!unavailableReason && skipped["کد ۱۱"] > 0 && (
+        <p className={todayStyles.error} role="status">
+          ملی پیامک امروز ارسال متنی را با کد ۱۱ رد کرده است. شماره‌های مربوط تا پایان امروز از پیشنهادها کنار گذاشته شدند.{" "}
+          <Link href="/sms?view=code11&range=today">بررسی علت و پیام‌های ردشده</Link>
+        </p>
+      )}
+      <TodaySmsList key={listDay} targets={items} dismissed={dismissed} unavailableReason={unavailableReason}
         recordView={unavailableReason ? null : recordView} />
 
       {candidates > items.length && limit < MAX_LIMIT ? (

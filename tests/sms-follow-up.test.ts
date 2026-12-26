@@ -241,7 +241,7 @@ test("panel check only calls read methods, never returns keys, raw reports or cr
     return Response.json({ RetStatus: 1, Data: [report] });
   });
   const result = await inspectPanel([request]);
-  assert.ok(result.report);
+  assert.match(result.report ?? "", /موجودی مثبت/);
   assert.deepEqual(urls, ["GetCredit", "GetMessages"]);
   assert.doesNotMatch(
     JSON.stringify(result),
@@ -274,4 +274,30 @@ test("send target is the exact normalized number confirmed in the seller's UI",(
   assert.equal(matchesConfirmedMobile("+۹۸۹۱۲-۰۰۰۰۰۰۰",base.recipient),true);
   for(const val of [null,undefined,"","09120000001",false]) assert.equal(matchesConfirmedMobile(val,base.recipient),false);
   assert.equal(matchesConfirmedMobile("",null),false);
+});
+
+test("code 11 is a generic text refusal, not an opt-out or a delivery report", async t => {
+  const {sendTrackedSms} = await import("../src/lib/sms/melipayamak");
+  const {isTextRejection11, isBlocked} = await import("../src/lib/sms/follow-up");
+  const old = {...process.env};
+  t.after(() => {process.env=old;});
+  process.env.MELIPAYAMAK_USERNAME="fixture";
+  process.env.MELIPAYAMAK_PANEL_API_KEY="test-private";
+  const send = t.mock.method(globalThis,"fetch",async () => Response.json({
+    Value:"11", RetStatus:1, StrRetStatus:"test-private",
+  }));
+  const r = await sendTrackedSms({to:"09120000000",sender:"50002",text:"test"});
+  assert.equal(send.mock.callCount(),1);
+  assert.equal(r.success,false);
+  assert.equal(r.recId,null);
+  assert.match(r.status,/RetStatus=1/);
+  assert.doesNotMatch(r.status,/test-private/);
+  const row = {...base,delivery_status:"rejected",provider_status:r.status,request_success:false,provider_rec_id:null};
+  assert.ok(isTextRejection11(row));
+  assert.equal(isBlocked(row),false);
+  assert.match(failureHint(row), /لاگ/);
+  assert.ok(retryAllowed(row,now));
+  assert.equal(isTextRejection11({...row,mode:"pattern"}),false);
+  assert.equal(isTextRejection11({...row,delivery_status:"undelivered"}),false);
+  assert.equal(isTextRejection11({...row,provider_status:"(کد 110)"}),false);
 });

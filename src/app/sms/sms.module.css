@@ -87,7 +87,7 @@
 }
 .stats {
   display: grid;
-  grid-template-columns: repeat(7, minmax(0, 1fr));
+  grid-template-columns: repeat(8, minmax(0, 1fr));
   gap: 10px;
   margin: 10px 0 16px;
 }
@@ -109,6 +109,7 @@
   font-size: 22px;
   margin-top: 4px;
 }
+.stats a[data-state="code11"],
 .stats a[data-state="template"],
 .stats a[data-state="blocked"],
 .stats a[data-state="failed"],

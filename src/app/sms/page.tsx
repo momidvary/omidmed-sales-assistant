@@ -8,7 +8,7 @@ import { createClient } from "@/lib/supabase/server";
 import { readHistory } from "@/lib/supabase/read-history";
 import { deliveryLabel, receiptState } from "@/lib/sms/receipt";
 import {
-  failureHint, deliveryReport, isBlocked, receiptAudit, receiptGroup, receiptSince,
+  isTextRejection11, failureHint, deliveryReport, isBlocked, receiptAudit, receiptGroup, receiptSince,
   newerContactIds,
   retryAllowed,
   type DeliveryRow,
@@ -74,6 +74,7 @@ export default async function SmsPage({
   const tabs = [
     ["all", "همه", all.length],
     ["failed", "نرسیده و ردشده", counts.failed],
+    ["code11", "ارسال متنی، کد ۱۱", all.filter(isTextRejection11).length],
     ["template", "از ردشده‌ها، کد ۷", all.filter(isCodeSeven).length],
     ["blocked", "تبلیغات مسدود", counts.blocked],
     ["unknown", "نامشخص", counts.unknown],
@@ -83,6 +84,7 @@ export default async function SmsPage({
   const view = tabs.find(([v]) => v === params.view)?.[0] ?? "all";
   const filtered = all.filter((row) => {
     const state = receiptState(row);
+    if (view === "code11") return isTextRejection11(row);
     if (view === "template") return isCodeSeven(row);
     if (isBlocked(row)) return view === "all" || view === "blocked";
     return (
@@ -219,6 +221,13 @@ export default async function SmsPage({
             </p>
           )}
           {view === "blocked" && <p className={styles.help}>برای این شماره‌ها دریافت تبلیغات مسدود است. پیام تبلیغاتی را تکرار نکنید.</p>}
+          {view === "code11" && (
+            <p className={styles.help}>
+              {team?.role === "owner" && "ابتدا «بررسی اتصال و تطبیق امروز» را بالای صفحه بزنید. "}
+              برای چند گیرنده با همین خطا، اعتبار، محدودیت ارسال و مجوز وب‌سرویس خط فرستنده را بررسی کنید. کد ۱۱ به‌تنهایی مسدود بودن گیرنده را ثابت نمی‌کند.{" "}
+              <a href="https://www.melipayamak.com/blog/posts/list-of-message-webservice-errors/" target="_blank" rel="noreferrer">راهنمای ملی پیامک</a>
+            </p>
+          )}
           {view === "template" && (
             <p className={styles.help}>پنل این پیام‌ها را نپذیرفت. متن الگو و نام اقلام را بررسی کنید. برای سفارش‌های حساس تعداد ردیف‌ها نمایش داده می‌شود. هیچ سفارش قبلی دوباره پیامک نمی‌شود.</p>
           )}

@@ -1,4 +1,5 @@
 import { tehranDateKey } from "@/lib/finance/metrics";
+import { isTextRejection11 } from "@/lib/sms/follow-up";
 import { loadDailySmsDismissals } from "@/lib/sms/daily-dismissals";
 import { readHistory } from "@/lib/supabase/read-history";
 import { loadUnsettledInvoices } from "@/app/accounting/invoice-data";
@@ -93,10 +94,12 @@ async function loadSignals(supabase: Supabase, now: Date) {
       sent_at: string | null;
       request_success: boolean;
       delivery_status: string | null;
+      mode: string;
+      provider_status: string | null;
     }>((from, to) =>
       supabase
         .from("sms_messages")
-        .select("customer_id,recipient,created_at,sent_at,request_success,delivery_status")
+        .select("customer_id,recipient,created_at,sent_at,request_success,delivery_status,mode,provider_status")
         .or(`sent_at.gte.${smsSince},and(sent_at.is.null,created_at.gte.${smsSince})`)
         .order("id")
         .range(from, to),
@@ -125,7 +128,14 @@ async function loadSignals(supabase: Supabase, now: Date) {
     const current = lastSms.get(key);
     if (!current || at > current) lastSms.set(key, at);
   };
+  const rejectedToday = new Set<string>();
+  const todayStart = Date.parse(tehranDateKey(now) + "T00:00:00+03:30");
   for (const row of sms.rows) {
+    if (isTextRejection11(row) && Date.parse(row.created_at) >= todayStart) {
+      if (row.customer_id) rejectedToday.add(row.customer_id);
+      const phone = mobileKey(row.recipient);
+      if (phone) rejectedToday.add(phone);
+    }
     if (!row.request_success && row.delivery_status !== "unknown") continue;
     const at = row.sent_at ?? row.created_at;
     keep(row.customer_id, at);
@@ -190,7 +200,7 @@ async function loadSignals(supabase: Supabase, now: Date) {
     // Every SMS is also logged as a follow-up; it has its own cooldown and is not a call.
     lastContact: latestContactByCustomer(followups.rows.filter((row) => row.channel !== "sms")),
     latestOutcome,
-    lastSms,
+    lastSms, rejectedToday,
     openQuotes: new Set(quotes.rows.filter(row => {
       const day = tehranDateKey(new Date(row.quoted_at ?? row.created_at));
       return !(datesByCustomer.get(row.customer_id) ?? []).some(date => date >= day);
@@ -247,7 +257,8 @@ export async function loadTodayTargets(supabase: Supabase, limit = DAILY_SMS_TAR
     );
     const mobile = normalizeIranMobile(customer.phone);
     const dismissed = data.dismissals.keys.has(customer.id) || (mobile && data.dismissals.keys.has(mobile));
-    const excluded = dismissed ? "کنارگذاشتهٔ شما" :
+    const rejected = data.rejectedToday.has(customer.id) || data.rejectedToday.has(mobileKey(mobile) ?? "");
+    const excluded = rejected ? "کد ۱۱" : dismissed ? "کنارگذاشتهٔ شما" :
       customer.last_purchase_at?.slice(0,10) === day ? "خرید تازه" :
       exclusionReason(customer, signals, Boolean(mobile), now, target?.kind ?? null, data.timing.get(customer.id)) ??
       (newerTwin(customer) ? "شماره تکراری" : null);

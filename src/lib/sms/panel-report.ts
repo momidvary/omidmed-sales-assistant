@@ -108,6 +108,10 @@ export async function inspectPanel(sent: PanelRequest[]) {
           "دسترسی مستقیم پنل تأیید نشد. نام کاربری، کلید وب‌سرویس و محدودیت آی‌پی سرور را با پنل تطبیق دهید.",
       };
     }
+    const balance = /[1-9]/.test(value)
+      ? "پنل موجودی مثبت گزارش کرد. کافی بودن آن برای ارسال تأیید نشده است."
+      : "اعتبار پنل صفر است. پیش از ارسال آن را شارژ کنید.";
+    const access = `ورود مستقیم تأیید شد. ${balance}`;
     const result = await report("GetMessages", {
       location: "2",
       from: line,
@@ -122,12 +126,12 @@ export async function inspectPanel(sent: PanelRequest[]) {
       (result?.RetStatus != null && String(result.RetStatus) !== "1")
     )
       return {
-        error: "ورود مستقیم تأیید شد، اما گزارش ارسالی پنل قابل بررسی نبود.",
+        error: `${access} گزارش ارسالی پنل قابل بررسی نبود.`,
       };
     const counts = compareOutbox(sent, rows, line);
     const fa = (n: number) => n.toLocaleString("fa-IR");
     return {
-      report: `ورود مستقیم به پنل تأیید شد. از ${fa(counts.total)} درخواست عادی این خط در امروز، ${fa(counts.matched)} تطبیق دقیق یافتیم. از ${fa(counts.intros)} معرفی، ${fa(counts.introMatches)} مورد در گزارش دیده شد. بررسی فقط روی آخرین ${fa(rows.length)} ردیف دریافتی است. نبود تطبیق دلیل قطعی نرسیدن نیست.`,
+      report: `${access} از ${fa(counts.total)} درخواست عادی این خط در امروز، ${fa(counts.matched)} تطبیق دقیق یافتیم. از ${fa(counts.intros)} معرفی، ${fa(counts.introMatches)} مورد در گزارش دیده شد. بررسی فقط روی آخرین ${fa(rows.length)} ردیف دریافتی است. نبود تطبیق دلیل قطعی نرسیدن نیست.`,
     };
   } catch {
     return { error: "پاسخ کامل از پنل نرسید. اطلاعات قبلی حفظ شد." };
