@@ -183,7 +183,7 @@ export default function TodaySmsList({
     <>
       {sent.size > 0 && <p className={styles.sentNote} role="status">{number.format(sent.size)} پیامک در این صفحه به سرویس ارسال شد.</p>}
       {pauseNotice && <p className={styles.error} role="alert">{pauseNotice}{" "}
-        <Link href="/sms?view=code11&range=today">مشاهدهٔ خطاهای امروز</Link>
+        <Link href="/sms?view=code11&range=today">بررسی پیام‌های ارسال‌نشده</Link>
       </p>}
       {historyWarning && <p className={styles.error} role="alert">{historyWarning}</p>}
       {viewWarning && <p className={styles.error} role="status">ثبت این نمایش برای گزارش دقت هنوز تأیید نشده است. دوباره تلاش می‌شود.</p>}

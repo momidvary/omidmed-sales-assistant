@@ -70,7 +70,7 @@ export default async function SmsPage({
   const tabs = [
     ["all", "همه", all.length],
     ["failed", "نرسیده و ردشده", counts.failed],
-    ["code11", "ارسال متنی، کد ۱۱", all.filter(isTextRejection11).length],
+    ["code11", "ارسال نشده، کد ۱۱", all.filter(isTextRejection11).length],
     ["template", "فیلترشده، کد ۷", all.filter(needsFilterReview).length],
     ["blocked", "تبلیغات مسدود", counts.blocked],
     ["unknown", "نامشخص", counts.unknown],
@@ -220,7 +220,8 @@ export default async function SmsPage({
           {view === "code11" && (
             <p className={styles.help}>
               {team?.role === "owner" && "ابتدا «بررسی اتصال و تطبیق امروز» را بالای صفحه بزنید. "}
-              برای چند گیرنده با همین خطا، اعتبار، محدودیت ارسال و مجوز وب‌سرویس خط فرستنده را بررسی کنید. کد ۱۱ به‌تنهایی مسدود بودن گیرنده را ثابت نمی‌کند.{" "}
+              وجود کد پیامک در «ارسالی» فقط ثبت درخواست را نشان می‌دهد. اگر «وضعیت ارسال» برابر «ارسال نشده» باشد، گزارش تحویل گوشی ندارد.
+              کد ۱۱ علت دقیق یا مسدود بودن تبلیغات را مشخص نمی‌کند.{" "}
               <a href="https://www.melipayamak.com/blog/posts/list-of-message-webservice-errors/" target="_blank" rel="noreferrer">راهنمای ملی پیامک</a>
             </p>
           )}
@@ -299,7 +300,7 @@ export default async function SmsPage({
                   </div>
                   <div className={styles.summary}>
                     <strong>{deliveryLabel(row)}</strong>
-                    {state !== "unknown" && row.provider_status && (
+                    {state !== "unknown" && !isTextRejection11(row) && row.provider_status && (
                       <small>{row.provider_status}</small>
                     )}
                     {failed && (
@@ -330,6 +331,7 @@ export default async function SmsPage({
                     )}
                     {allow && mobile && message && (
                       <Retry
+                        checkPanel={isTextRejection11(row)}
                         id={row.id}
                         customerId={row.customer_id}
                         mobile={mobile}

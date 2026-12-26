@@ -12,12 +12,14 @@ export default function Retry({
   mobile,
   text,
   source,
+  checkPanel,
 }: {
   id: string;
   customerId: string | null;
   mobile: string;
   text: string;
   source: string;
+  checkPanel: boolean;
 }) {
   const router = useRouter();
   const request = useRef<string | null>(null);
@@ -26,11 +28,12 @@ export default function Retry({
       .replace(/لغو\s*[1۱١][1۱١]/g, "")
       .trim(),
   );
+  const [panelNotSent, setPanelNotSent] = useState(false);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState("");
   const preview = ensureSingleSmsOptOut(draft);
   async function retry() {
-    if (busy || request.current || !draft.trim() || hasLink(draft)) return;
+    if (busy || request.current || (checkPanel && !panelNotSent) || !draft.trim() || hasLink(draft)) return;
     request.current = crypto.randomUUID();
     setBusy(true);
     try {
@@ -41,6 +44,7 @@ export default function Retry({
           source,
           retryOf: id,
           confirmRetry: true,
+          panelNotSent,
           customerId,
           mobile,
           text: draft,
@@ -83,11 +87,18 @@ export default function Retry({
       ) : (
         <p className={styles.preview}>{preview}</p>
       )}
+      {checkPanel && !notice && (
+        <label>
+          <input type="checkbox" checked={panelNotSent} disabled={busy}
+            onChange={event => setPanelNotSent(event.target.checked)} />{" "}
+          در جزئیات همین شماره و ساعت، «ارسال نشده» را دیدم و علت را برطرف کردم.
+        </label>
+      )}
       {notice ? (
         <p role="status">{notice}</p>
       ) : (
         <button
-          disabled={busy || hasLink(draft) || !draft.trim()}
+          disabled={busy || (checkPanel && !panelNotSent) || hasLink(draft) || !draft.trim()}
           onClick={retry}
           type="button"
         >

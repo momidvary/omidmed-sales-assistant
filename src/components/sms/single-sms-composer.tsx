@@ -106,6 +106,12 @@ export default function SingleSmsComposer({
       };
 
       if (!response.ok || !result.success) {
+        if (result.code === "SMS_REJECTED_11") {
+          setUnconfirmed(true);
+          setMessage({type:"error",text:result.warning || result.error || "ارسال نشده (کد ۱۱). تاریخچهٔ پیامک را بررسی کنید."});
+          router.refresh();
+          return;
+        }
         if (isIntroduction && (result.code === "PROVIDER_RESULT_UNKNOWN" || result.code === "PROSPECT_ALREADY_CONTACTED" || response.status === 502)) {
           router.refresh();
         }

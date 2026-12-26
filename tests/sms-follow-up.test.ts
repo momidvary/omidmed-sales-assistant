@@ -279,7 +279,7 @@ test("send target is the exact normalized number confirmed in the seller's UI",(
 
 test("code 11 is a generic text refusal, not an opt-out or a delivery report", async t => {
   const {sendTrackedSms} = await import("../src/lib/sms/melipayamak");
-  const {isTextRejection11, isBlocked} = await import("../src/lib/sms/follow-up");
+  const {isTextRejection11, isBlocked, confirmedRetry} = await import("../src/lib/sms/follow-up");
   const old = {...process.env};
   t.after(() => {process.env=old;});
   process.env.MELIPAYAMAK_USERNAME="fixture";
@@ -296,7 +296,20 @@ test("code 11 is a generic text refusal, not an opt-out or a delivery report", a
   const row = {...base,delivery_status:"rejected",provider_status:r.status,request_success:false,provider_rec_id:null};
   assert.ok(isTextRejection11(row));
   assert.equal(isBlocked(row),false);
-  assert.match(failureHint(row), /لاگ/);
+  const {deliveryLabel} = await import("../src/lib/sms/receipt");
+  assert.match(failureHint(row), /وضعیت ارسال/);
+  assert.equal(deliveryLabel(row),"ارسال نشده (کد ۱۱)");
+  assert.equal(confirmedRetry(row,undefined,now),false);
+  assert.equal(confirmedRetry(row,"true",now),false);
+  assert.equal(confirmedRetry(row,true,now),true);
+  assert.equal(confirmedRetry({...row,retry_of:"original"},true,now),false);
+  assert.equal(confirmedRetry({...row,provider_status:"(کد 35)"},true,now),false);
+  const legacy = {...request,mode:"simple",delivery_status:"rejected",provider_status:"ارسال نشد. (کد 11)",provider_rec_id:null,request_success:false};
+  const outbox = {...report,MsgID:1234567890};
+  assert.equal(compareOutbox([legacy],[outbox],"50002").matched11,1);
+  assert.equal(compareOutbox([legacy],[outbox,outbox],"50002").matched11,0);
+  assert.equal(deliveryLabel(legacy),"ارسال نشده (کد ۱۱)");
+  assert.equal(legacy.provider_rec_id,null);
   assert.ok(retryAllowed(row,now));
   assert.equal(isTextRejection11({...row,mode:"pattern"}),false);
   assert.equal(isTextRejection11({...row,delivery_status:"undelivered"}),false);
