@@ -1,3 +1,4 @@
+import { needsFilterReview } from "@/lib/sms/receipt";
 import { normalizeIranMobile } from "@/lib/sms/melipayamak";
 import { normalizeSearchText } from "@/lib/search/normalize";
 import { currentCustomerMatcher, mobilesIn } from "@/lib/prospects/match";
@@ -112,7 +113,7 @@ export async function loadIntroQueue(
     if (
       row.source !== "prospect_intro" &&
       !row.request_success &&
-      row.delivery_status !== "unknown"
+      row.delivery_status !== "unknown" && !needsFilterReview(row)
     )
       continue;
     const mobile = normalizeIranMobile(row.recipient);

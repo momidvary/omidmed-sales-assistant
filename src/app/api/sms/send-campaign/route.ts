@@ -1,3 +1,4 @@
+import { isFilterCode } from "@/lib/sms/receipt";
 import { saveSmsResult } from "@/lib/sms/save-result";
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
@@ -392,7 +393,8 @@ export async function POST(request: Request) {
   }
 
   const successful = results.filter((result) => result.success);
-  const failed = results.filter((result) => !result.success);
+  const reviewCount = results.filter(result => !result.success && isFilterCode(result.status)).length;
+  const failed = results.filter(result => !result.success && !isFilterCode(result.status));
   const nextFollowupAt = addTehranDaysAtTen(3);
   let crmFailure = false;
   for (const result of successful) {
@@ -408,13 +410,13 @@ export async function POST(request: Request) {
     results.length + (providerFailure?.attempted ?? 0) + persistenceUnknownCount;
   const unknownCount =
     (providerFailure?.ambiguous ? providerFailure.attempted : 0) +
-    persistenceUnknownCount;
+    persistenceUnknownCount + reviewCount;
   const definiteProviderFailureCount = providerFailure && !providerFailure.ambiguous
     ? providerFailure.attempted
     : 0;
   const unattemptedCount = Math.max(0, targets.length - attemptedCount);
   const failedCount = failed.length + definiteProviderFailureCount;
-  const batchStatus = providerFailure?.ambiguous || persistenceFailure
+  const batchStatus = providerFailure?.ambiguous || persistenceFailure || reviewCount
     ? "unknown"
     : providerFailure
       ? successful.length
@@ -442,13 +444,13 @@ export async function POST(request: Request) {
           ? "result_persistence_unknown"
           : failed[0]?.status || null,
       provider_result_unknown_at:
-        providerFailure?.ambiguous || persistenceFailure ? completedAt : null,
+        providerFailure?.ambiguous || persistenceFailure || reviewCount ? completedAt : null,
       completed_at: completedAt,
     })
     .eq("id", batch.id);
 
-  if (providerFailure || persistenceFailure) {
-    const ambiguous = providerFailure?.ambiguous || persistenceFailure;
+  if (providerFailure || persistenceFailure || reviewCount) {
+    const ambiguous = providerFailure?.ambiguous || persistenceFailure || reviewCount > 0;
     return NextResponse.json(
       {
         success: false,

@@ -236,6 +236,7 @@ test("panel check only calls read methods, never returns keys, raw reports or cr
     if (url.endsWith("GetCredit"))
       return Response.json({ RetStatus: 1, Value: "92111" });
     const form = new URLSearchParams(String(init.body));
+    assert.equal(form.get("count"), "100");
     assert.equal(form.get("location"), "2");
     assert.equal(form.get("from"), "50002");
     return Response.json({ RetStatus: 1, Data: [report] });
@@ -300,4 +301,21 @@ test("code 11 is a generic text refusal, not an opt-out or a delivery report", a
   assert.equal(isTextRejection11({...row,mode:"pattern"}),false);
   assert.equal(isTextRejection11({...row,delivery_status:"undelivered"}),false);
   assert.equal(isTextRejection11({...row,provider_status:"(کد 110)"}),false);
+});
+
+test("legacy and current moderation responses stay separate from definitive rejection and delivery", async () => {
+  const {receiptState, deliveryLabel} = await import("../src/lib/sms/receipt");
+  for (const [delivery_status, provider_status] of [
+    ["rejected","ملی پیامک ارسال را نپذیرفت؛ کد خطا 7 (Ok)"],
+    ["unknown","در انتظار بررسی (کد 7)"],
+    ["rejected","متن حاوی واژهٔ فیلترشده است. (کد 7)"],
+  ]) {
+    const row = {...base,delivery_status,provider_status,provider_rec_id:null,request_success:false};
+    assert.equal(receiptState(row),"unknown");
+    assert.equal(retryAllowed(row,now),false);
+    assert.match(deliveryLabel(row),/فیلتر/);
+    assert.match(failureHint(row),/دوباره نفرستید/);
+    assert.equal(receiptState({...row,provider_status:"کد خطا 70",delivery_status:"rejected"}),"rejected");
+    assert.equal(receiptState({...row,delivery_status:"delivered"}),"delivered");
+  }
 });

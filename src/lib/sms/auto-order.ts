@@ -1,3 +1,4 @@
+import { isFilterCode } from "@/lib/sms/receipt";
 import { saveSmsResult } from "@/lib/sms/save-result";
 import type { SupabaseClient } from "@supabase/supabase-js";
 
@@ -33,6 +34,7 @@ export type AutoOrderSmsSummary = {
   enabled: boolean;
   sent: number;
   failed: number;
+  underReview?: number;
   skipped: number;
 };
 
@@ -151,6 +153,11 @@ export async function sendAutoOrderSms(
       if (!await saveSmsResult(admin, ownerId, message.id, result)) {
         await markInvoice(admin, invoice.id, "unknown");
         summary.failed++;
+        continue;
+      }
+      if (!result.success && isFilterCode(result.status)) {
+        await markInvoice(admin, invoice.id, "unknown");
+        summary.underReview = (summary.underReview ?? 0) + 1;
         continue;
       }
       await markInvoice(admin, invoice.id, result.success ? "sent" : "failed");

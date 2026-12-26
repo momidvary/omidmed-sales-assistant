@@ -1,5 +1,7 @@
 "use server";
 
+import { saveSmsResult } from "@/lib/sms/save-result";
+import { needsFilterReview } from "@/lib/sms/receipt";
 import { createHash, randomUUID } from "node:crypto";
 import { processDispatch, suggestions } from "@/lib/workshop/tapin";
 import { queueDispatch, phase } from "@/lib/workshop/dispatch";
@@ -214,7 +216,7 @@ async function startHistory(a: Access, row: RecordRow) {
   // Includes start patterns sent from the customer page outside the sync.
   const { data, error } = await a.admin
     .from("sms_messages")
-    .select("message_text,request_success,delivery_status")
+    .select("message_text,request_success,delivery_status,provider_status,provider_rec_id")
     .eq("owner_id", a.owner)
     .eq("customer_id", row.customer_id)
     .eq("mode", "pattern")
@@ -225,7 +227,7 @@ async function startHistory(a: Access, row: RecordRow) {
   if (error || !data) return "unknown";
   // An incomplete history cannot rule out an earlier accepted start.
   return (
-    priorStartStatus(row.invoice_number, data) ??
+    priorStartStatus(row.invoice_number, data.map(log => needsFilterReview(log) ? {...log,delivery_status:"unknown"} : log)) ??
     (data.length === 150 ? "unknown" : null)
   );
 }
@@ -257,17 +259,7 @@ async function transmit(
   const log = a.admin.from("sms_messages");
   try {
     const result = await sendPatternSms({ bodyId, to, args: outgoing.args });
-    await log
-      .update({
-        request_success: result.success,
-        provider_status: result.status || null,
-        provider_rec_id: result.recId,
-        error_message: result.success ? null : result.status,
-        delivery_status: result.success ? "accepted" : "rejected",
-        sent_at: new Date().toISOString(),
-      })
-      .eq("owner_id", a.owner)
-      .eq("id", data.id);
+    await saveSmsResult(a.admin, a.owner, data.id, result);
   } catch {
     await log
       .update({

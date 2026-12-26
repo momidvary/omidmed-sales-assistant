@@ -1,3 +1,4 @@
+import { isFilterCode, filterNotice } from "@/lib/sms/receipt";
 import { saveSmsResult } from "@/lib/sms/save-result";
 import { getTeamContext } from "@/lib/team";
 import { dailySmsSendBlock, staleDailySelection } from "@/lib/sms/daily-dismissals";
@@ -297,6 +298,8 @@ export async function POST(request: Request) {
   const code = !providerResult.success && rejectionMessage.endsWith("(کد 11)") ? "SMS_REJECTED_11" : undefined;
   const logError = !await saveSmsResult(supabase, team.ownerId, pending.id, providerResult);
 
+  if (!providerResult.success && isFilterCode(providerResult.status))
+    return NextResponse.json({success:false, code:"PROVIDER_RESULT_UNKNOWN", error:filterNotice}, {status:409});
   if (logError) {
     return NextResponse.json(
       {
