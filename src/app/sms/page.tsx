@@ -6,7 +6,7 @@ import AutoReceipts from "@/components/sms/auto-receipts";
 import DeliveryStatusRefresh from "@/components/sms/delivery-status-refresh";
 import { createClient } from "@/lib/supabase/server";
 import { readHistory } from "@/lib/supabase/read-history";
-import { deliveryLabel, receiptState } from "@/lib/sms/receipt";
+import { deliveryLabel, receiptState, needsFilterReview } from "@/lib/sms/receipt";
 import {
   isTextRejection11, failureHint, deliveryReport, isBlocked, receiptAudit, receiptGroup, receiptSince,
   newerContactIds,
@@ -36,10 +36,6 @@ type Params = { page?: string; range?: string; view?: string; scope?: string; re
 const pageSize = 30;
 const fields =
   "id,customer_id,source,mode,recipient,provider_rec_id,request_success,provider_status,delivery_status,created_at,retry_of";
-
-function isCodeSeven(row: DeliveryRow) {
-  return row.mode === "pattern" && receiptState(row) === "rejected" && /کد خطا 7\b/.test(row.provider_status ?? "");
-}
 
 export default async function SmsPage({
   searchParams,
@@ -75,7 +71,7 @@ export default async function SmsPage({
     ["all", "همه", all.length],
     ["failed", "نرسیده و ردشده", counts.failed],
     ["code11", "ارسال متنی، کد ۱۱", all.filter(isTextRejection11).length],
-    ["template", "از ردشده‌ها، کد ۷", all.filter(isCodeSeven).length],
+    ["template", "فیلترشده، کد ۷", all.filter(needsFilterReview).length],
     ["blocked", "تبلیغات مسدود", counts.blocked],
     ["unknown", "نامشخص", counts.unknown],
     ["pending", "در انتظار", counts.pending],
@@ -85,7 +81,7 @@ export default async function SmsPage({
   const filtered = all.filter((row) => {
     const state = receiptState(row);
     if (view === "code11") return isTextRejection11(row);
-    if (view === "template") return isCodeSeven(row);
+    if (view === "template") return needsFilterReview(row);
     if (isBlocked(row)) return view === "all" || view === "blocked";
     return (
       view === "all" ||
@@ -229,7 +225,7 @@ export default async function SmsPage({
             </p>
           )}
           {view === "template" && (
-            <p className={styles.help}>پنل این پیام‌ها را نپذیرفت. متن الگو و نام اقلام را بررسی کنید. برای سفارش‌های حساس تعداد ردیف‌ها نمایش داده می‌شود. هیچ سفارش قبلی دوباره پیامک نمی‌شود.</p>
+            <p className={styles.help}>متن این پیام‌ها فیلتر شده است. ممکن است بعد از تأیید کارشناس ارسال شوند. بخش «فیلترشده‌ها» و «ارسالی» ملی پیامک را بررسی کنید و پیام را تکرار نکنید.</p>
           )}
           {view === "failed" && (
             <p className={styles.help}>
@@ -314,7 +310,7 @@ export default async function SmsPage({
                       </p>
                     )}
                     {state === "unknown" && (
-                      <small>تا روشن شدن نتیجه دوباره نفرستید.</small>
+                      <small>{failureHint(row)}</small>
                     )}
                     {state !== "unknown" && row.provider_rec_id && (
                       <small>

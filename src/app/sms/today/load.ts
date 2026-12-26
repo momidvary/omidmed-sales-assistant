@@ -1,3 +1,4 @@
+import { needsFilterReview } from "@/lib/sms/receipt";
 import { tehranDateKey } from "@/lib/finance/metrics";
 import { isTextRejection11 } from "@/lib/sms/follow-up";
 import { loadDailySmsDismissals } from "@/lib/sms/daily-dismissals";
@@ -96,10 +97,11 @@ async function loadSignals(supabase: Supabase, now: Date) {
       delivery_status: string | null;
       mode: string;
       provider_status: string | null;
+      provider_rec_id: string | null;
     }>((from, to) =>
       supabase
         .from("sms_messages")
-        .select("customer_id,recipient,created_at,sent_at,request_success,delivery_status,mode,provider_status")
+        .select("customer_id,recipient,created_at,sent_at,request_success,delivery_status,mode,provider_status,provider_rec_id")
         .or(`sent_at.gte.${smsSince},and(sent_at.is.null,created_at.gte.${smsSince})`)
         .order("id")
         .range(from, to),
@@ -136,7 +138,7 @@ async function loadSignals(supabase: Supabase, now: Date) {
       const phone = mobileKey(row.recipient);
       if (phone) rejectedToday.add(phone);
     }
-    if (!row.request_success && row.delivery_status !== "unknown") continue;
+    if (!row.request_success && row.delivery_status !== "unknown" && !needsFilterReview(row)) continue;
     const at = row.sent_at ?? row.created_at;
     keep(row.customer_id, at);
     keep(mobileKey(row.recipient), at);

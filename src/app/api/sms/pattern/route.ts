@@ -1,3 +1,4 @@
+import { isFilterCode, filterNotice } from "@/lib/sms/receipt";
 import { saveSmsResult } from "@/lib/sms/save-result";
 import { matchesConfirmedMobile } from "@/lib/sms/follow-up";
 import { getTeamContext } from "@/lib/team";
@@ -164,6 +165,8 @@ export async function POST(request: Request) {
   try {
     const result = await sendPatternSms({ bodyId, to: mobile, args: parsed.args });
     const logError = !await saveSmsResult(supabase, team.ownerId, pending.id, result);
+    if (!result.success && isFilterCode(result.status))
+      return NextResponse.json({success:false, code:"PROVIDER_RESULT_UNKNOWN", error:filterNotice}, {status:409});
 
     return NextResponse.json(
       result.success

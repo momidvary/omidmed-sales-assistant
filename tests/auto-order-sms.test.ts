@@ -146,3 +146,20 @@ test("nothing is sent when switched off", async () => {
   });
   assert.equal(tables.sms_messages.length, 0);
 });
+
+test("code 7 can be released after review, so the order stays unknown and is never resubmitted", async t => {
+  const tables = sampleTables();
+  const admin = fakeAdmin(tables);
+  const send = t.mock.method(globalThis, "fetch", async () =>
+    Response.json({RetStatus:1, StrRetStatus:"Ok", Value:"7"}));
+  await withEnv({ MELIPAYAMAK_USERNAME:"fixture", MELIPAYAMAK_PANEL_API_KEY:"fixture",
+    MELIPAYAMAK_AUTO_ORDER_SMS:undefined, MELIPAYAMAK_PATTERN_ORDER:undefined }, async () => {
+    const first = await sendAutoOrderSms(admin, owner, now);
+    assert.deepEqual(first, {enabled:true, sent:0, failed:0, skipped:1, underReview:1});
+    await sendAutoOrderSms(admin, owner, now);
+  });
+  assert.equal(send.mock.callCount(),1);
+  assert.equal(tables.invoices[0].order_sms_status,"unknown");
+  assert.equal(tables.sms_messages[0].delivery_status,"unknown");
+  assert.match(String(tables.sms_messages[0].provider_status),/تأیید کارشناس/);
+});

@@ -116,7 +116,7 @@ export async function inspectPanel(sent: PanelRequest[]) {
       location: "2",
       from: line,
       index: "0",
-      count: "200",
+      count: "100",
     });
     const rows = Array.isArray(result)
       ? result

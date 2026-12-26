@@ -1,5 +1,5 @@
 import { tehranDateKey } from "../finance/metrics";
-import { receiptCounts, receiptState, validReceipt, type SmsReceipt } from "./receipt";
+import { needsFilterReview, filterNotice, receiptCounts, receiptState, validReceipt, type SmsReceipt } from "./receipt";
 import { normalizeIranMobile } from "./melipayamak";
 
 export type DeliveryRow = SmsReceipt & {
@@ -40,6 +40,7 @@ export function isTextRejection11(row: Pick<DeliveryRow, "mode" | "delivery_stat
 
 export function failureHint(row: DeliveryRow) {
   const state = receiptState(row);
+  if (needsFilterReview(row)) return filterNotice;
   if (state === "delivered") return "تحویل این پیام تأیید شده است.";
   if (state === "unknown")
     return "با شماره و زمان در پنل ملی پیامک بررسی کنید. دوباره نفرستید.";
@@ -54,8 +55,6 @@ export function failureHint(row: DeliveryRow) {
   if (row.mode === "pattern") {
     if (/کد خطا 2\b/.test(detail))
       return "اعتبار پنل و وضعیت فعلی سفارش را بررسی کنید.";
-    if (/کد خطا 7\b/.test(detail))
-      return "کد ۷، متن یا متغیرهای الگو را در پنل بررسی کنید. اگر نام کالای حساس در پیام است، برای حفظ حریم خصوصی فقط تعداد ردیف‌ها را بنویسید. پیش از هر اقدام وضعیت سفارش را ببینید.";
     return "وضعیت فعلی فاکتور و الگوی مربوط را در پرونده بررسی کنید.";
   }
   if (isTextRejection11(row))

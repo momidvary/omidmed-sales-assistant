@@ -2,6 +2,7 @@ export type SmsReceipt = {
   request_success: boolean;
   delivery_status: string | null;
   provider_rec_id: string | null;
+  provider_status?: string | null;
 };
 
 // Keep the full identifier, including when a provider serializes a 19-digit
@@ -21,7 +22,22 @@ export function validReceipt(id: string | null): id is string {
   return !!id && /^[1-9]\d{3,18}$/.test(id) && Number(id) > 1000;
 }
 
+// A send response of 7 may still be released by an operator. Also recognize
+// old saved responses without rewriting history or reinterpreting a delivery code.
+export function isFilterCode(status?: string | null) {
+  return /کد خطا 7\b|\(کد 7\)$/.test(status ?? "");
+}
+
+export const filterNotice = "متن فیلتر شده و ممکن است پس از تأیید کارشناس ارسال شود. «فیلترشده‌ها» را در ملی پیامک بررسی کنید و دوباره نفرستید.";
+
+export function needsFilterReview(row: SmsReceipt) {
+  return !row.request_success && !row.provider_rec_id &&
+    (row.delivery_status === "unknown" || row.delivery_status === "rejected") &&
+    isFilterCode(row.provider_status);
+}
+
 export function receiptState(row: SmsReceipt) {
+  if (needsFilterReview(row)) return "unknown";
   switch (row.delivery_status) {
     case "delivered": return "delivered";
     case "undelivered": return "undelivered";
@@ -31,6 +47,7 @@ export function receiptState(row: SmsReceipt) {
 }
 
 export function deliveryLabel(row: SmsReceipt) {
+  if (needsFilterReview(row)) return "فیلتر شده (کد ۷)، نتیجهٔ نهایی نامشخص است";
   switch (receiptState(row)) {
     case "delivered": return "تحویل به گوشی تأیید شد";
     case "undelivered": return "به گوشی نرسید";
