@@ -152,9 +152,17 @@ export function patternArgs(
     if (/https?:|www\./i.test(value)) {
       return { error: "در متغیرهای الگو لینک مجاز نیست." };
     }
-    args.push(value);
+    if (variable.key === "items" && privateItem(value))
+      return { error: "برای حفظ حریم خصوصی مشتری، فقط تعداد ردیف‌های کالا را وارد کنید." };
+    args.push(value.replace(/;/g, "،"));
   }
   return { args };
+}
+
+export function privateItem(text: string) {
+  return /واژینال|واژینایی|رکتال|vaginal|rectal/i.test(
+    persianLetters(text).replace(/[\s\u200c\u0640\u064b-\u065f]/g, ""),
+  );
 }
 
 /** Short "item ×qty، ..." list that fits a pattern variable. */
@@ -171,6 +179,7 @@ export function patternItemsSummary(
       const name = String(item.product_name).replace(/\s+/g, " ").trim();
       return quantity > 0 ? `${name} ${number.format(quantity)} عدد` : name;
     });
+  if (parts.some(privateItem)) return `${number.format(parts.length)} ردیف کالا مطابق فاکتور`;
   let summary = "";
   for (const [index, part] of parts.entries()) {
     const next = summary ? `${summary}، ${part}` : part;

@@ -1,3 +1,4 @@
+import { saveSmsResult } from "@/lib/sms/save-result";
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { isOwner } from "@/lib/team";
@@ -337,29 +338,17 @@ export async function POST(request: Request) {
         sender,
         to: chunk.map((target) => target.mobile),
         text: chunk.map((target) => target.text),
-      });
+      }, true);
       if (providerResults.some(result => result.success && !result.recId)) {
         throw new SmsProviderError("شناسه‌های پیگیری از کنسول دریافت نشدند.", true);
       }
-      const recordedAt = new Date().toISOString();
+      const ownerId = auth.user.id;
       const updates = await Promise.all(
         providerResults.map(async (providerResult, resultIndex) => {
           const target = chunk[resultIndex];
           const messageId = messageIdByMember.get(target.memberId);
           if (!messageId) return false;
-          const { error } = await supabase
-            .from("sms_messages")
-            .update({
-              provider_rec_id: providerResult.recId,
-              request_success: providerResult.success,
-              provider_status: providerResult.status || null,
-              delivery_status: providerResult.success ? "accepted" : "rejected",
-              error_message: providerResult.success
-                ? null
-                : providerResult.status || "سرویس پیامک این گیرنده را نپذیرفت.",
-              sent_at: recordedAt,
-            })
-            .eq("id", messageId);
+          const error = !await saveSmsResult(supabase, ownerId, messageId, providerResult);
           if (!error) {
             results.push({
               ...target,

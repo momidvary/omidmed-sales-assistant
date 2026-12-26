@@ -1,3 +1,4 @@
+import { saveSmsResult } from "@/lib/sms/save-result";
 import { matchesConfirmedMobile } from "@/lib/sms/follow-up";
 import { getTeamContext } from "@/lib/team";
 import { dailySmsSendBlock } from "@/lib/sms/daily-dismissals";
@@ -160,19 +161,7 @@ export async function POST(request: Request) {
 
   try {
     const result = await sendPatternSms({ bodyId, to: mobile, args: parsed.args });
-    const { error: logError } = await supabase
-      .from("sms_messages")
-      .update({
-        provider_rec_id: result.recId,
-        request_success: result.success,
-        provider_status: result.status || null,
-        delivery_status: result.success ? "accepted" : "rejected",
-        error_message: result.success ? null : result.status,
-        sent_at: new Date().toISOString(),
-      })
-      .eq("id", pending.id)
-      .select("id")
-      .single();
+    const logError = !await saveSmsResult(supabase, team.ownerId, pending.id, result);
 
     return NextResponse.json(
       result.success

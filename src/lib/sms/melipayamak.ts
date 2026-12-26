@@ -129,13 +129,18 @@ function collectRecIds(response: ProviderJson): unknown[] {
   return [];
 }
 
-// Real Melipayamak recIds are long numbers; small values are the provider's
-// numeric error codes (wrong credentials, insufficient credit, invalid
-// sender, ...), and must never be recorded as a successful send.
-function isRealRecId(value: string | null) {
-  if (!value) return false;
-  const numeric = Number(value);
-  return !Number.isFinite(numeric) || numeric > 1000;
+function uncertainReceipt(): never {
+  throw new SmsProviderError("شناسهٔ معتبر و یکتای پیامک دریافت نشد. پنل را بررسی کنید و دوباره نفرستید.", true);
+}
+
+function checkIdentifiers(ids: unknown[], flags: unknown, size: number) {
+  const values = ids.map(v => String(v ?? "").trim());
+  const receipts = values.filter(validReceipt);
+  if ((ids.length && ids.length !== size) ||
+      (Array.isArray(flags) && flags.length && flags.length !== size) ||
+      new Set(receipts).size !== receipts.length ||
+      values.some(v => !validReceipt(v) && (!/^-?\d{1,3}$/.test(v) || v === "-10")))
+    uncertainReceipt();
 }
 
 function providerBoolean(value: unknown) {
@@ -187,6 +192,7 @@ async function postToProvider(
         },
         body: JSON.stringify(payload),
         cache: "no-store",
+        redirect: "error",
         signal: controller.signal,
       },
     );
@@ -211,7 +217,7 @@ async function postToProvider(
   } catch (error) {
     if (error instanceof Error && error.name === "AbortError") {
       throw new SmsProviderError(
-        "پاسخ ملی پیامک بیش از ۳۰ ثانیه طول کشید. دوباره تلاش کن.",
+        "پاسخ ملی پیامک بیش از ۳۰ ثانیه طول کشید. نتیجه را بررسی کنید و دوباره نفرستید.",
         true,
       );
     }
@@ -247,7 +253,12 @@ export async function sendMultipleSms(input: {
     udh: "",
   });
 
+  return consoleResults(response, input, requireReceipt);
+}
+
+function consoleResults(response: ProviderJson, input: { to: string[]; text: string[] }, requireReceipt: boolean) {
   const recIds = collectRecIds(response);
+  checkIdentifiers(recIds, response.success, input.to.length);
   const successes = Array.isArray(response.success)
     ? response.success
     : [];
@@ -256,17 +267,15 @@ export async function sendMultipleSms(input: {
 
   return input.to.map((to, index) => {
     const rawRecId =
-      recIds[index] == null || recIds[index] === "" ? null : String(recIds[index]);
-    const recId = isRealRecId(rawRecId) ? rawRecId : null;
+      recIds[index] == null || recIds[index] === "" ? null : String(recIds[index]).trim();
+    const recId = validReceipt(rawRecId) ? rawRecId : null;
     const flagged = Array.isArray(response.success)
       ? successes.length === 0 || providerBoolean(successes[index])
       : response.success == null || providerBoolean(response.success);
-    if (requireReceipt && (
-      recIds.length > 1 ||
-      (validReceipt(rawRecId) && !flagged) ||
-      (!validReceipt(rawRecId) && !/^-?\d{1,3}$/.test(rawRecId ?? "") && flagged && !/ناموفق|رد شد|نپذیرفت|failed/i.test(status))
-    )) {
-      throw new SmsProviderError("شناسهٔ معتبر از ملی پیامک دریافت نشد.", true);
+    const rejected = /ناموفق|رد شد|نپذیرفت|failed|unsuccess/i.test(status);
+    if ((recId && (!flagged || rejected)) ||
+        (!rawRecId && !rejected && (requireReceipt || !statusSaysSuccess || !flagged))) {
+      uncertainReceipt();
     }
 
     // Normally success means a real recId. Some account plans answer with a
@@ -284,30 +293,23 @@ export async function sendMultipleSms(input: {
       status: success
         ? status
         : rawRecId && !recId
-          ? `ملی پیامک ارسال را نپذیرفت؛ کد خطا ${rawRecId}`
+          ? `ملی پیامک ارسال را نپذیرفت؛ کد خطا ${rawRecId} (کد ${rawRecId})`
           : status || "سرویس ملی پیامک، ارسال این گیرنده را نپذیرفت.",
     };
   });
 }
 
-// The console plan uses the multiple endpoint even for a single recipient.
+// Request one receipt for one recipient. Never switch endpoints after submission.
 export async function sendSimpleSms(input: {
   sender: string;
   to: string;
   text: string;
-}, requireReceipt = false) {
-  const [result] = await sendMultipleSms({
-    sender: input.sender,
-    to: [input.to],
-    text: [input.text],
-  }, requireReceipt);
-
-  return {
-    success: result.success,
-    recId: result.recId,
-    status: result.status,
-    raw: result,
-  };
+}, requireReceipt = true) {
+  const response = await postToProvider("simple", {
+    from: normalizeSender(input.sender), to: input.to, text: input.text,
+  });
+  const [result] = consoleResults(response, { to: [input.to], text: [input.text] }, requireReceipt);
+  return { ...result, raw: result };
 }
 
 type PanelCredentials = { username: string; password: string };
@@ -427,6 +429,7 @@ async function sendPatternViaPanel(
   const value = json.Value == null ? null : String(json.Value).trim();
   const statusText = String(json.StrRetStatus ?? "").trim();
   const recId = validReceipt(value) ? value : null;
+  if (value === "-10" && statusText !== "InvalidData") uncertainReceipt();
   const success = Number(json.RetStatus) === 1 && Boolean(recId);
   if (!success && !/^-?\d{1,3}$/.test(value ?? "")) throw new SmsProviderError("شناسهٔ معتبر دریافت نشد.",true);
   return {
@@ -434,7 +437,7 @@ async function sendPatternViaPanel(
     recId,
     status: success
       ? statusText
-      : `ملی پیامک ارسال را نپذیرفت؛ کد خطا ${value ?? "نامشخص"}${statusText ? ` (${statusText})` : ""}`,
+      : `ملی پیامک ارسال را نپذیرفت؛ کد خطا ${value ?? "نامشخص"}${value === "7" ? "، متن و متغیرهای الگو را بررسی کنید." : ""}`,
   };
 }
 
@@ -452,7 +455,9 @@ export async function sendPatternSms(input: {
     args: input.args,
   });
 
-  const [rawRecId = null] = collectRecIds(response).map((value) =>
+  const ids = collectRecIds(response);
+  checkIdentifiers(ids, response.success, 1);
+  const [rawRecId = null] = ids.map((value) =>
     value == null || value === "" ? null : String(value),
   );
   const recId = validReceipt(rawRecId) ? rawRecId : null;
@@ -460,6 +465,8 @@ export async function sendPatternSms(input: {
   if (!recId && !/^-?\d{1,3}$/.test(rawRecId ?? "") && !/ناموفق|رد شد|نپذیرفت|failed/i.test(status)) {
     throw new SmsProviderError("شناسهٔ معتبر دریافت نشد.",true);
   }
+  const flag = Array.isArray(response.success) ? response.success[0] : response.success;
+  if (recId && ((flag != null && !providerBoolean(flag)) || /ناموفق|رد شد|نپذیرفت|failed|unsuccess/i.test(status))) uncertainReceipt();
   const success = Boolean(recId);
 
   return {

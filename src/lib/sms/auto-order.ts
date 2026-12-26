@@ -1,3 +1,4 @@
+import { saveSmsResult } from "@/lib/sms/save-result";
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 import {
@@ -147,17 +148,11 @@ export async function sendAutoOrderSms(
 
     try {
       const result = await sendPatternSms({ bodyId, to: mobile, args: parsed.args });
-      await admin
-        .from("sms_messages")
-        .update({
-          provider_rec_id: result.recId,
-          request_success: result.success,
-          provider_status: result.status || null,
-          delivery_status: result.success ? "accepted" : "rejected",
-          error_message: result.success ? null : result.status,
-          sent_at: new Date().toISOString(),
-        })
-        .eq("id", message.id);
+      if (!await saveSmsResult(admin, ownerId, message.id, result)) {
+        await markInvoice(admin, invoice.id, "unknown");
+        summary.failed++;
+        continue;
+      }
       await markInvoice(admin, invoice.id, result.success ? "sent" : "failed");
       if (result.success) summary.sent += 1;
       else summary.failed += 1;

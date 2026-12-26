@@ -1,3 +1,4 @@
+import { saveSmsResult } from "@/lib/sms/save-result";
 import { getTeamContext } from "@/lib/team";
 import { dailySmsSendBlock } from "@/lib/sms/daily-dismissals";
 import { NextResponse } from "next/server";
@@ -165,7 +166,7 @@ export async function POST(request: Request) {
     }
     const { data: original, error } = await supabase.from("sms_messages")
       .select("id,customer_id,recipient,source,mode,request_success,delivery_status,provider_status,provider_rec_id,created_at,retry_of")
-      .eq("id",retryOf).maybeSingle();
+      .eq("owner_id",team.ownerId).eq("id",retryOf).maybeSingle();
     if (error || !original || !retryAllowed(original) || original.source!==source ||
         original.customer_id!==customerId || normalizeIranMobile(original.recipient)!==mobile) {
       return NextResponse.json({error:"این پیام شرایط ارسال دوباره را ندارد."},{status:409});
@@ -200,7 +201,7 @@ export async function POST(request: Request) {
       campaign_member_id: campaignMemberId,
       opportunity_id: opportunityId,
       source,
-      mode: usePanel ? "simple" : "multiple",
+      mode: "simple",
       sender,
       recipient: mobile,
       message_text: text,
@@ -289,23 +290,7 @@ export async function POST(request: Request) {
     providerResult.status ||
     "سرویس ملی پیامک، ارسال را نپذیرفت.";
 
-  const { error: logError } = await supabase
-    .from("sms_messages")
-    .update({
-      provider_rec_id: providerResult.recId,
-      request_success: providerResult.success,
-      provider_status: providerResult.status || null,
-      delivery_status: providerResult.success
-        ? "accepted"
-        : "rejected",
-      error_message: providerResult.success
-        ? null
-        : rejectionMessage,
-      sent_at: new Date().toISOString(),
-    })
-    .eq("id", pending.id)
-    .select("id")
-    .single();
+  const logError = !await saveSmsResult(supabase, team.ownerId, pending.id, providerResult);
 
   if (logError) {
     return NextResponse.json(
@@ -315,8 +300,7 @@ export async function POST(request: Request) {
         error: providerResult.success
           ? undefined
           : rejectionMessage,
-        warning:
-          "پیام به سرویس ارسال شد، اما ثبت سابقه در برنامه انجام نشد.",
+        warning: `ثبت نتیجه کامل نشد. شناسهٔ پنل ${providerResult.recId ?? "نامشخص"} را یادداشت کنید و دوباره نفرستید.`,
       },
       { status: providerResult.success ? 200 : 502 },
     );
