@@ -758,6 +758,7 @@ export default async function CustomerPage({
         <Link href="/customers">← بازگشت به بانک مشتریان</Link>
 
         <div className={styles.backActions}>
+          <Link prefetch={false} href={`/sales/trust?customer=${customer.id}`}>کیفیت و اجازهٔ معرفی</Link>
           <Link href={`/customers/${customer.id}/manage`}>
             ویرایش و مدیریت
           </Link>

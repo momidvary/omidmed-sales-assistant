@@ -8,6 +8,14 @@
 <button id="watch">شروع ثبت همین گفت‌وگو</button>
 </section>
 <div role="status" id="notice"></div>
+<details><summary>راهنمای فروش · کیفیت و ارسال رایگان</summary>
+<label>محصول<select id="kind"><option>سایر محصولات</option><option>پد</option><option>ملحفه</option><option>الکترود چسبی</option></select></label>
+<div id="quality"></div>
+<p>برای معرفی خریدار هم‌شهری فقط از متن مجاز در پروندهٔ مشتری استفاده کنید. اسم افراد را در نمونه‌ها ذخیره نکنید.</p>
+<a href="https://omidmed-sales-assistant.vercel.app/sales/desk" target="_blank" rel="noreferrer">انتخاب مشتری در میز فروش و بررسی اجازه</a>
+<label>جمع خرید بدون کرایه (تومان)<input id="amount" inputmode="numeric" placeholder="مثلاً ۲۰٬۰۰۰٬۰۰۰" autocomplete="off"></label>
+<div id="freight" role="status"></div>
+</details>
 <section>
 <div class="line"><strong id="heading">نمونهٔ کاری تازه</strong><button class="light" id="reset">پاک کردن فرم</button></div>
 <label>پیام‌رسان<select id="via"></select></label>
@@ -30,4 +38,4 @@
 <button class="light" id="export">خروجی نمونه‌های تأییدشده</button>
 <button class="danger" id="clear">حذف همهٔ نمونه‌ها</button>
 </details>
-</main><script src="core.js"></script><script src="panel.js"></script></html>
+</main><script src="core.js"></script><script src="panel.js"></script><script type="module" src="coach.js"></script></html>

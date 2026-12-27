@@ -1,0 +1,139 @@
+.wrap {
+  margin-top: 16px;
+  display: grid;
+  gap: 16px;
+  color: #133e40;
+  line-height: 1.9;
+  font-size: 14px;
+}
+.head,
+.row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.head {
+  background: linear-gradient(110deg, #064743, #0b7165);
+  color: white;
+  padding: 15px 20px;
+  border-radius: 16px;
+}
+.head a {
+  color: white;
+  font-weight: 700;
+}
+.head span {
+  font-size: 13px;
+  color: #ddfaf1;
+}
+.grid,
+.fields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+  align-items: start;
+}
+.wrap section {
+  background: white;
+  border: 1px solid #dfebe7;
+  border-radius: 16px;
+  padding: 20px;
+  min-width: 0;
+  display: grid;
+  gap: 14px;
+}
+.wrap h2,
+.wrap h3,
+.wrap p {
+  margin: 0;
+}
+.wrap h2 {
+  font-size: 18px;
+}
+.wrap h3 {
+  font-size: 15px;
+}
+.wrap p {
+  color: #536970;
+  font-size: 13px;
+}
+.wrap label {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+}
+.wrap input,
+.wrap select,
+.wrap button {
+  font: inherit;
+  border: 1px solid #bad2ce;
+  border-radius: 10px;
+  padding: 8px 12px;
+  color: inherit;
+  background: white;
+  width: 100%;
+  min-width: 0;
+}
+.wrap button {
+  background: #05665e;
+  color: white;
+  cursor: pointer;
+  font-weight: 600;
+  border: 0;
+  width: fit-content;
+}
+.wrap button:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+.wrap button:hover:enabled {
+  filter: brightness(0.91);
+}
+.wrap .cancel {
+  background: #ffede9;
+  color: #9c381f;
+}
+.wrap .check {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.wrap .check input {
+  width: 18px;
+  height: 18px;
+  flex-shrink: 0;
+  accent-color: #05665e;
+}
+.draft {
+  background: #edf8f4;
+  border-radius: 14px;
+  padding: 14px;
+}
+.draft button {
+  margin-top: 12px;
+  background: white;
+  color: #075c55;
+}
+.row {
+  border-bottom: 1px solid #e4efeb;
+  padding-bottom: 10px;
+}
+.registry summary {
+  cursor: pointer;
+  color: #06655d;
+  font-weight: 700;
+}
+.registry details > * + * {
+  margin-top: 14px;
+}
+@media (max-width: 850px) {
+  .grid,
+  .fields {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .wrap section {
+    padding: 14px;
+  }
+}

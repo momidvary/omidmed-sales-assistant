@@ -127,6 +127,7 @@ function RecordCard({
             {row.action}
           </Link>
         )}
+        <Link prefetch={false} href={`/sales/trust?customer=${row.id}`}>کیفیت و ارسال</Link>
         <Link prefetch={false} href={`/customers/${row.id}`}>
           پرونده
         </Link>
