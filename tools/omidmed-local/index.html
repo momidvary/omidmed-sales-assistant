@@ -1,0 +1,33 @@
+<!doctype html><html lang="fa" dir="rtl"><meta charset="utf-8">
+<title>مربی فروش امیدمد</title><link rel="stylesheet" href="style.css">
+<header><div><strong>امیدمد</strong> · مربی فروش</div><span id="site"></span></header>
+<main>
+<section id="live" hidden>
+<strong id="status">ثبت خودکار خاموش است</strong>
+<p>فقط با اطلاع طرفین و در گفت‌وگوی کاری یک‌به‌یک روشن کنید. فقط سؤال و اولین پاسخ متنی جدید در همین گفت‌وگو، حداکثر ۸ ساعت.</p>
+<button id="watch">شروع ثبت همین گفت‌وگو</button>
+</section>
+<div role="status" id="notice"></div>
+<section>
+<div class="line"><strong id="heading">نمونهٔ کاری تازه</strong><button class="light" id="reset">پاک کردن فرم</button></div>
+<label>پیام‌رسان<select id="via"></select></label>
+<label>سؤال مشتری<textarea id="question" maxlength="800" placeholder="متن انتخاب‌شده یا خلاصهٔ سؤال را وارد کنید"></textarea></label>
+<button id="suggest" class="light">پیدا کردن پاسخ‌های مشابه من</button>
+<div id="matches"></div>
+<label>پاسخی که دادم<textarea id="reply" maxlength="800" placeholder="پاسخ واقعی خودت را بنویس یا بچسبان"></textarea></label>
+<label>نتیجهٔ اعلام‌شده توسط من<select id="result"><option value="open">در حال پیگیری</option><option value="won">فاکتور صادر شد</option><option value="lost">خرید نکرد</option></select></label>
+<p>اسم، شماره، آدرس، اطلاعات پزشکی و پرداخت را پیش از تأیید حذف کنید. پوشاندن خودکار کامل نیست.</p>
+<button id="save">تأیید و ذخیره روی این رایانه</button>
+</section>
+<section>
+<div class="line"><strong>نمونه‌های من</strong><span id="count"></span></div>
+<input id="search" placeholder="جست‌وجو در نمونه‌ها" aria-label="جست‌وجو">
+<div id="samples"></div>
+<button class="light" id="more" hidden>نمایش بیشتر</button>
+</section>
+<details><summary>حریم خصوصی و مدیریت داده</summary>
+<p>نمونه‌ها فقط در این نمایهٔ کروم ذخیره می‌شوند، حداکثر ۵۰۰ نمونه تا ۹۰ روز. اطلاعات در این نمایه رمزگذاری جداگانه ندارد. از رایانهٔ مشترک استفاده نکنید. برای توقف نشان قرمز را بزنید یا تب را ببندید. اتصال به هلو، آموزش مدل یا ارسال خودکار انجام نمی‌شود.</p>
+<button class="light" id="export">خروجی نمونه‌های تأییدشده</button>
+<button class="danger" id="clear">حذف همهٔ نمونه‌ها</button>
+</details>
+</main><script src="core.js"></script><script src="panel.js"></script></html>

@@ -245,6 +245,16 @@ function ResultEditor({
               </label>
             </>
           )}
+          {row && result !== "unanswered" ? (
+            <label>
+              نوع ارتباط
+              <select name="direction" required defaultValue="" disabled={pending}>
+                <option value="" disabled>انتخاب کنید</option>
+                <option value="inbound">گفت‌وگوی تازه به درخواست مشتری</option>
+                <option value="followup">ادامه یا پیگیری فروشنده</option>
+              </select>
+            </label>
+          ) : !row && <p>شروع گفت‌وگوی ورودی ثبت می‌شود.</p>}
           <label>
             روش ارتباط
             <select name="channel" required defaultValue="" disabled={pending}>
@@ -275,7 +285,7 @@ function ResultEditor({
             </label>
           )}
           <label className={styles.note}>
-            یادداشت اختیاری
+            خلاصهٔ سؤال و پاسخ شما
             <input
               name="note"
               maxLength={500}

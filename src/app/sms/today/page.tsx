@@ -96,10 +96,16 @@ export default async function TodaySmsPage({
         </p>
       )}
 
+      {!unavailableReason && skipped["تبلیغات مسدود"] > 0 && (
+        <p className={todayStyles.hint}>
+          دریافت تبلیغات برای {number.format(skipped["تبلیغات مسدود"])} پرونده مسدود است.{" "}
+          <Link href="/sms?view=blocked">مشاهدهٔ سابقه</Link>
+        </p>
+      )}
       {!unavailableReason && skipped["کد ۱۱"] > 0 && (
         <p className={todayStyles.error} role="status">
-          ملی پیامک امروز ارسال متنی را با کد ۱۱ رد کرده است. شماره‌های مربوط تا پایان امروز از پیشنهادها کنار گذاشته شدند.{" "}
-          <Link href="/sms?view=code11&range=today">بررسی علت و پیام‌های ردشده</Link>
+          شماره‌های دارای کد ۱۱ تا هفت روز از پیشنهادها کنار گذاشته می‌شوند. فقط از تاریخچه و پس از بررسی علت پیگیری کنید.{" "}
+          <Link href="/sms?view=code11&range=week">بررسی علت و پیام‌های ردشده</Link>
         </p>
       )}
       <TodaySmsList key={listDay} targets={items} dismissed={dismissed} unavailableReason={unavailableReason}

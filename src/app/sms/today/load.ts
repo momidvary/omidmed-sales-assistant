@@ -1,3 +1,4 @@
+import { readPromotionHolds } from "@/lib/sms/promotion-guard";
 import { needsFilterReview } from "@/lib/sms/receipt";
 import { tehranDateKey } from "@/lib/finance/metrics";
 import { isTextRejection11 } from "@/lib/sms/follow-up";
@@ -44,7 +45,8 @@ type Supabase = Awaited<ReturnType<typeof createClient>>;
 async function loadSignals(supabase: Supabase, now: Date) {
   const since = (days: number) => new Date(now.getTime() - days * DAY_MS).toISOString();
   const smsSince = since(WINBACK_COOLDOWN_DAYS);
-  const [customers, invoices, invoiceItems, products, followups, sms, quotes, units, dismissals, unsettled] = await Promise.all([
+  const [holds, customers, invoices, invoiceItems, products, followups, sms, quotes, units, dismissals, unsettled] = await Promise.all([
+    readPromotionHolds(supabase, now.getTime()),
     readHistory<TargetCustomer & { last_purchase_at: string | null }>((from, to) =>
       supabase
         .from("customer_crm_summary")
@@ -193,7 +195,7 @@ async function loadSignals(supabase: Supabase, now: Date) {
     failed: customers.error,
     // Before migration 029 every customer uses the automatic product forecast.
     profilesUnavailable: units.error && units.code !== "42703" && units.code !== "PGRST204",
-    smsHistoryUnavailable: sms.error,
+    holds, smsHistoryUnavailable: sms.error || !holds,
     historyIncomplete: invoices.error || invoiceItems.error || followups.error || quotes.error,
     trend: salesTrend(sales, now),
     timing,
@@ -260,7 +262,9 @@ export async function loadTodayTargets(supabase: Supabase, limit = DAILY_SMS_TAR
     const mobile = normalizeIranMobile(customer.phone);
     const dismissed = data.dismissals.keys.has(customer.id) || (mobile && data.dismissals.keys.has(mobile));
     const rejected = data.rejectedToday.has(customer.id) || data.rejectedToday.has(mobileKey(mobile) ?? "");
-    const excluded = rejected ? "کد ۱۱" : dismissed ? "کنارگذاشتهٔ شما" :
+    const excluded = mobile && data.holds?.blocked.has(mobile) ? "تبلیغات مسدود" :
+      mobile && data.holds?.filtered.has(mobile) ? "متن در بررسی" :
+      rejected || (mobile && data.holds?.review.has(mobile)) ? "کد ۱۱" : dismissed ? "کنارگذاشتهٔ شما" :
       customer.last_purchase_at?.slice(0,10) === day ? "خرید تازه" :
       exclusionReason(customer, signals, Boolean(mobile), now, target?.kind ?? null, data.timing.get(customer.id)) ??
       (newerTwin(customer) ? "شماره تکراری" : null);

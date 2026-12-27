@@ -55,6 +55,7 @@ export type NeedPrediction = {
   activeDays?: number;
   /** Whether this forecast is specific to the customer's chosen unit. */
   configuredUnit?: boolean;
+  nextWeekEvidence?: { hits: number; comparable: number };
 };
 
 function dayIndex(date: string) {
@@ -227,6 +228,22 @@ type NeedInput = {
   unit?: ReorderUnit | null;
 };
 
+// Conditional on having reached this many days since the last purchase.
+// Same-day invoices count once. The unfinished interval is never a label.
+export function nextWeekEvidence(invoiceDates: string[], asOf: string) {
+  const dates = [...new Set(invoiceDates.filter(d => d <= asOf).map(dayIndex))]
+    .sort((a,b) => a-b).slice(-13);
+  const elapsed = dayIndex(asOf) - dates[dates.length - 1];
+  let hits = 0, comparable = 0;
+  for (let i=1; i<dates.length; i++) {
+    const gap = dates[i] - dates[i-1];
+    if (gap <= elapsed) continue;
+    comparable++;
+    if (gap <= elapsed + 7) hits++;
+  }
+  return { hits, comparable };
+}
+
 export function predictNeed(input: NeedInput): NeedPrediction | null {
   const prediction = forecastNeed(input);
   if (!prediction) return null;
@@ -235,7 +252,9 @@ export function predictNeed(input: NeedInput): NeedPrediction | null {
   const recent = new Set(input.invoiceDates.filter(date => date <= asOf).map(dayIndex).filter(day => day > since));
   const activeSince = dayIndex(asOf) - 90;
   const activeDays = [...recent].filter(d => d > activeSince).length;
-  return { ...prediction, recentPurchases: recent.size, activeDays, configuredUnit: !!input.unit };
+  return { ...prediction,
+    ...(!input.unit && isDue(prediction) ? { nextWeekEvidence: nextWeekEvidence(input.invoiceDates,asOf) } : {}),
+    recentPurchases: recent.size, activeDays, configuredUnit: !!input.unit };
 }
 
 function forecastNeed(input: NeedInput): NeedPrediction | null {

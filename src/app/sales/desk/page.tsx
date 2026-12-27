@@ -1,3 +1,4 @@
+import { conversionReport, type Purchase } from "@/lib/sales/conversion";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import AppShell from "@/components/app-shell";
@@ -39,7 +40,7 @@ export default async function SellerDesk({
   const db = await createClient();
   const now = new Date();
   const today = tehranDateKey(now);
-  const [customers, history, opportunities, pool, sms] = await Promise.all([
+  const [customers, history, opportunities, pool, sms, sales] = await Promise.all([
     readHistory<Person>((from, to) =>
       db
         .from("customers")
@@ -75,6 +76,12 @@ export default async function SellerDesk({
     ),
     loadIntroQueue(db),
     loadTodayTargets(db, size, now),
+    readHistory<Purchase>((from,to) => db.from("invoices")
+      .select("customer_id,invoice_date,holo_creation_at")
+      .eq("owner_id",team.ownerId).in("source",["holo_agent","holo_qrp"])
+      .or("holo_is_deleted.is.null,holo_is_deleted.eq.false").gt("total_amount",0)
+      .gte("holo_creation_at",new Date(now.getTime()-31*86400000).toISOString())
+      .order("id").range(from,to)),
   ]);
   if (customers.error || history.error || opportunities.error || pool.failed) {
     return (
@@ -86,6 +93,8 @@ export default async function SellerDesk({
       </AppShell>
     );
   }
+  const conversion = sales.error ? null : conversionReport(history.rows, sales.rows, now);
+  const conversations = new Map(conversion?.entries.map(item => [item.id,item]));
   const messages = pool.introductions.rows;
   const week = messages.filter(
     (m) => Date.parse(m.created_at) >= now.getTime() - 7 * 86400000,
@@ -140,6 +149,16 @@ export default async function SellerDesk({
       items: rows.filter((r) => r.due),
       detail:
         "قول خرید و قیمت‌های باز اول می‌آیند. موارد عقب‌افتاده را هم در این فهرست می‌بینید.",
+    },
+    {
+      key: "inbound",
+      label: "گفت‌وگوهای ورودی",
+      items: rows.filter(r => conversations.has(r.id)).map(r => {
+        const c = conversations.get(r.id)!;
+        const result = c.bought ? "فاکتور هلو ثبت شد" : c.complete ? "بدون فاکتور طی ۷ روز" : "در انتظار فاکتور";
+        return {...r, hint: c.channel + " · " + result};
+      }),
+      detail: conversion ? "آخرین گفت‌وگوی ورودی هر پروندهٔ فعال در ۳۰ روز اخیر" : "داده‌های هلو کامل خوانده نشد.",
     },
     {
       key: "overdue",
@@ -247,6 +266,26 @@ export default async function SellerDesk({
             </Link>
           ))}
         </nav>
+        {team.role === "owner" && (
+          <details className={styles.conversions}>
+            <summary>مربی فروش روی کروم · نسخهٔ آزمایشی</summary>
+            <p>برای واتساپ، بله، ایتا و روبیکا وب. متن فقط در همین نمایهٔ کروم نگهداری می‌شود. با اطلاع طرفین، یک گفت‌وگوی کاری را انتخاب و نمونه‌ها را قبل از استفاده بازبینی کنید. در صورت تشخیص ندادن چت، از ثبت دستی استفاده کنید.</p>
+            <a href="/omidmed-local.zip" download>دریافت افزونه و راهنمای نصب</a>
+            <p>فایل را استخراج کنید. در <bdi>chrome://extensions</bdi> گزینهٔ Developer mode را روشن کنید و با Load unpacked پوشهٔ حاوی manifest.json را باز کنید. افزونه به هلو متصل نیست. برای سنجش تبدیل، شروع گفت‌وگو را در همین میز هم ثبت کنید.</p>
+          </details>
+        )}
+        <details className={styles.conversions}>
+          <summary>تبدیل گفت‌وگو به فاکتور هلو · ۳۰ روز اخیر · {conversion ?
+            conversion.evaluated ? (conversion.converted / conversion.evaluated).toLocaleString("fa-IR",{style:"percent",maximumFractionDigits:1}) : "هنوز قابل سنجش نیست"
+            : "خطا در خواندن فاکتورها"}</summary>
+          {conversion && <>
+            <p>{format.format(conversion.total)} گفت‌وگو · {format.format(conversion.converted)} خرید از {format.format(conversion.evaluated)} بازهٔ کامل · {format.format(conversion.pending)} در انتظار تکمیل</p>
+            {conversion.byChannel.map(c => <div key={c.channel}>
+              <strong>{c.channel}</strong> · {format.format(c.converted)} خرید از {format.format(c.evaluated)} بازهٔ کامل · {format.format(c.pending)} در انتظار
+            </div>)}
+            <p>«ثبت نتیجه» را باز کنید و برای اولین پیام، «گفت‌وگوی تازه به درخواست مشتری» را انتخاب کنید. پیام‌های همان پرونده تا ۷ روز یک گفت‌وگو محسوب می‌شوند. فقط فاکتور مثبت و حذف‌نشدهٔ همان پرونده پس از ثبت گفت‌وگو تا ۷ روز بعد شمرده می‌شود. بازه با رسیدن داده‌های هلو به انتهای آن کامل می‌شود. انتخاب «خرید کرد» به تنهایی فروش محسوب نمی‌شود.</p>
+          </>}
+        </details>
         <aside className={styles.report}>
           <strong>پیامک‌های ۷ روز اخیر</strong>
           <Link prefetch={false} href="/sms?view=failed&range=week">

@@ -20,6 +20,7 @@ export const channels = {
   sms: "پیامک",
   bale: "بله",
   instagram: "اینستاگرام",
+  eitaa: "ایتا",
   rubika: "روبیکا",
   website: "سایت",
   in_person: "حضوری",

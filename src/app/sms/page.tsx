@@ -70,7 +70,7 @@ export default async function SmsPage({
   const tabs = [
     ["all", "همه", all.length],
     ["failed", "نرسیده و ردشده", counts.failed],
-    ["code11", "ارسال نشده، کد ۱۱", all.filter(isTextRejection11).length],
+    ["code11", "بررسی علت کد ۱۱", all.filter(r => isTextRejection11(r) && !isBlocked(r)).length],
     ["template", "فیلترشده، کد ۷", all.filter(needsFilterReview).length],
     ["blocked", "تبلیغات مسدود", counts.blocked],
     ["unknown", "نامشخص", counts.unknown],
@@ -80,7 +80,7 @@ export default async function SmsPage({
   const view = tabs.find(([v]) => v === params.view)?.[0] ?? "all";
   const filtered = all.filter((row) => {
     const state = receiptState(row);
-    if (view === "code11") return isTextRejection11(row);
+    if (view === "code11") return isTextRejection11(row) && !isBlocked(row);
     if (view === "template") return needsFilterReview(row);
     if (isBlocked(row)) return view === "all" || view === "blocked";
     return (
@@ -299,8 +299,8 @@ export default async function SmsPage({
                     )}
                   </div>
                   <div className={styles.summary}>
-                    <strong>{deliveryLabel(row)}</strong>
-                    {state !== "unknown" && !isTextRejection11(row) && row.provider_status && (
+                    <strong>{isBlocked(row) ? "دریافت تبلیغات مسدود است" : deliveryLabel(row)}</strong>
+                    {state !== "unknown" && (!isTextRejection11(row) || isBlocked(row)) && row.provider_status && (
                       <small>{row.provider_status}</small>
                     )}
                     {failed && (
