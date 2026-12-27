@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "امیدمد | مربی فروش محلی",
   "description": "یادگیری از نمونه‌های کاری با بازبینی فروشنده روی همین مرورگر، بدون ارسال پیام",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "permissions": ["activeTab", "scripting", "storage", "alarms"],
   "background": { "service_worker": "worker.js" },
   "action": { "default_popup": "index.html", "default_title": "نمونه‌های فروش امیدمد" },
