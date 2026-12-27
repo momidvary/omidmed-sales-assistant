@@ -7,3 +7,7 @@ textarea{min-height:64px;resize:vertical}button{border:0;font:inherit;font-weigh
 .light{background:#e2f5f0;color:#145950}.danger{background:#ffe5df;color:#8f250c}p{margin:6px 0;color:#53656a;font-size:12px}
 #save,#watch{width:100%}#notice:not(:empty){position:sticky;top:0;padding:8px;margin-bottom:8px;border-radius:8px;background:#fff0c9;color:#6b4100}
 article{border-top:1px solid #e4efee;margin:8px 0;overflow-wrap:anywhere;white-space:pre-wrap}summary{cursor:pointer}button:hover{filter:brightness(.94)}
+#history:not(:empty){border-top:1px solid #d5e8e4;margin-top:8px;padding-top:10px;overflow-wrap:anywhere}
+#history strong{display:block;color:#07695d}
+#history div{padding:3px 0;border-bottom:1px solid #edf5f2}
+#holoo a{color:#05655a;font-weight:600}
