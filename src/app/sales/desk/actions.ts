@@ -1,5 +1,6 @@
 "use server";
 
+import { inboundTag } from "@/lib/sales/conversion";
 import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
 import { getTeamContext } from "@/lib/team";
@@ -40,12 +41,16 @@ export async function saveDeskResult(form: FormData) {
   if (value("today") !== tehranDateKey(new Date()))
     return { error: "روز عوض شده است. صفحه را تازه کنید." };
   const db = await createClient();
+  const inbound = mobile || value("direction") === "inbound";
+  if (inbound && input.result === "unanswered") return { error: "نتیجهٔ پیام ورودی را انتخاب کنید." };
   const args = {
     p_request: request,
     p_result: input.result,
     p_channel: input.channel,
     p_days: input.days,
-    p_note: input.note,
+    p_note: inbound
+      ? [input.note.split(" · ").slice(0,2).join(" · "), inboundTag, value("note")].filter(Boolean).join(" · ")
+      : input.note,
   };
   const { data, error } = mobile
     ? await db.rpc("record_desk_inbound", {

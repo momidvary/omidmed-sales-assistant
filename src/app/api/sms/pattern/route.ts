@@ -1,3 +1,4 @@
+import { promotionHold, readPromotionHolds } from "@/lib/sms/promotion-guard";
 import { isFilterCode, filterNotice } from "@/lib/sms/receipt";
 import { saveSmsResult } from "@/lib/sms/save-result";
 import { matchesConfirmedMobile } from "@/lib/sms/follow-up";
@@ -119,6 +120,10 @@ export async function POST(request: Request) {
 
   if (!matchesConfirmedMobile(body.expectedMobile, mobile)) {
     return NextResponse.json({error:"شمارهٔ پرونده تغییر کرده است. صفحه را تازه و شماره را دوباره بررسی کنید."}, {status:409});
+  }
+  if (pattern.key === "followup" || body.fromDailyList === true) {
+    const hold = promotionHold(await readPromotionHolds(supabase), mobile);
+    if (hold) return NextResponse.json({ error: hold }, { status: 409 });
   }
   if (body.fromDailyList === true) {
     if (customer.archived_at || customer.status === "lost")

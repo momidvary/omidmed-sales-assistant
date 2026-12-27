@@ -273,7 +273,9 @@ test("today's SMS list backfills after sending and keeps recipients out on the n
   const held = await loadTodayTargets(supabase, 20, now);
   assert.equal(held.skipped["کد ۱۱"],1);
   assert.deepEqual(held.items.map(t => t.customerId), customers.slice(1,21).map(c => c.id));
-  assert.equal((await loadTodayTargets(supabase, 20, nearMidnight)).items[0].customerId, customers[0].id);
+  assert.equal((await loadTodayTargets(supabase, 20, nearMidnight)).items[0].customerId, customers[1].id);
+  // A review hold survives the first midnight, then expires after seven days.
+  assert.equal((await loadTodayTargets(supabase, 20, new Date(now.getTime()+7*86400000))).items[0].customerId, customers[0].id);
   history.pop();
   hidden.push({ ...customers[0], daily_sms_hidden_through: hiddenThrough("today", now)! });
   const skippedToday = await loadTodayTargets(supabase, 20, now);

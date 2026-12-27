@@ -284,3 +284,12 @@
     gap: 6px;
   }
 }
+.conversions {
+  background: white;
+  padding: 16px;
+  border-radius: 14px;
+  line-height: 2;
+  font-size: 14px;
+}
+.conversions summary { cursor: pointer; font-weight: 700; color: var(--primary); }
+.conversions p { margin-block: 8px; }

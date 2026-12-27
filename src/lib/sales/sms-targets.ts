@@ -124,6 +124,8 @@ export type SmsTarget = {
   /** Set only when about to run out; these come first, the likeliest buyers on top. */
   likelihood: Likelihood | null;
   readiness?: number;
+  repeatEvidence?: number;
+  preserveOrder?: boolean;
   reasons: string[];
   topProduct: string | null;
   note: string | null;
@@ -310,6 +312,10 @@ export function scoreSmsTarget(
   if (timing && isDue(timing) && timing.activeDays != null && timing.basis !== "stock") {
     reasons.push(`خرید در ${persianNumber.format(timing.activeDays)} روز از ۹۰ روز گذشته و ${persianNumber.format(timing.recentPurchases ?? 0)} روز از ۱۸۰ روز گذشته`);
   }
+  const evidence = timing?.nextWeekEvidence;
+  if (evidence && evidence.comparable >= 3 && kind === "reorder") {
+    reasons.push(`در ${persianNumber.format(evidence.comparable)} فاصلهٔ خرید مشابه، ${persianNumber.format(evidence.hits)} بار در هفت روز بعد خرید کرده است`);
+  }
   let kindLabel = TARGET_KIND_LABELS[kind];
   if (kind === "first_purchase" && oneInvoice) {
     kindLabel = topShare ? "پیگیری مشتری تک‌خرید با مبلغ بالا" : "پیگیری مشتری تک‌خرید";
@@ -320,6 +326,9 @@ export function scoreSmsTarget(
     kindLabel,
     score: Math.round(score),
     likelihood: timing ? purchaseLikelihood(timing) : null,
+    // Smoothed evidence within a tier, never presented as a probability.
+    repeatEvidence: evidence ? 200 * (evidence.hits + 1) / (evidence.comparable + 5) : 40,
+    preserveOrder: kind !== "reorder" || timing?.basis === "stock" || timing?.configuredUnit,
     readiness: timing ? reorderPriority(timing) : 0,
     reasons,
     // The product about to run out is the best thing to name in the message.
@@ -387,7 +396,7 @@ export function rankSmsTargets(
   // One mobile shared by two customer records gets one message: the
   // higher-ranked record keeps it.
   const seen = new Set<string>();
-  return targets
+  const ranked = targets
     .filter((target): target is SmsTarget => Boolean(target))
     .sort((a, b) => likelihoodRank(b) - likelihoodRank(a) || (b.readiness ?? 0) - (a.readiness ?? 0) || b.score - a.score || numeric(b.customer.total_sales) - numeric(a.customer.total_sales))
     .filter((target) => {
@@ -396,8 +405,15 @@ export function rankSmsTargets(
       if (seen.has(key)) return false;
       seen.add(key);
       return true;
-    })
-    .slice(0, limit);
+    });
+  // Protect the five strongest recommendations and explicit CRM/stock signals.
+  // Reorder only comparable, automatic recommendations within each tier.
+  const movable = (t: SmsTarget, index: number) => index >= 5 && !!t.likelihood && !t.preserveOrder;
+  const evidenceScore = (t: SmsTarget) => (t.readiness ?? 0) + (t.repeatEvidence ?? 40);
+  const pool = ranked.filter(movable).sort((a,b) =>
+    likelihoodRank(b) - likelihoodRank(a) || evidenceScore(b) - evidenceScore(a));
+  let next = 0;
+  return ranked.slice(0,limit).map((t,index) => movable(t,index) ? pool[next++] : t);
 }
 
 /** Short product name that fits a sentence. */

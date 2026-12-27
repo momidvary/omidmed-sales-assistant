@@ -1,3 +1,4 @@
+import { promotionHold, readPromotionHolds } from "@/lib/sms/promotion-guard";
 import { isFilterCode } from "@/lib/sms/receipt";
 import { saveSmsResult } from "@/lib/sms/save-result";
 import { NextResponse } from "next/server";
@@ -189,6 +190,9 @@ export async function POST(request: Request) {
     );
   }
 
+  const holds = await readPromotionHolds(supabase);
+  if (!holds) return NextResponse.json({error: "بررسی محدودیت پیامک انجام نشد."}, {status:503});
+  const seenMobiles = new Set<string>();
   const customerMap = new Map(customers.map((customer) => [customer.id, customer]));
   const targets: Target[] = [];
   const skipped: Array<{ customerId: string; reason: string }> = [];
@@ -208,6 +212,12 @@ export async function POST(request: Request) {
       continue;
     }
 
+    const reason = promotionHold(holds, mobile);
+    if (reason || seenMobiles.has(mobile)) {
+      skipped.push({customerId: member.customer_id, reason: reason ?? "شمارهٔ تکراری در کمپین"});
+      continue;
+    }
+    seenMobiles.add(mobile);
     targets.push({
       memberId: member.id,
       customerId: customer.id,
@@ -222,7 +232,7 @@ export async function POST(request: Request) {
   }
 
   if (!targets.length) {
-    return NextResponse.json({ error: "هیچ شماره موبایل معتبری پیدا نشد." }, { status: 400 });
+    return NextResponse.json({ error: "شمارهٔ مجاز برای ارسال باقی نمانده است." }, { status: 400 });
   }
 
   const configError = meliPayamakConfigError();

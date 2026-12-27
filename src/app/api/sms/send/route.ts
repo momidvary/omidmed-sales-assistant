@@ -1,3 +1,4 @@
+import { promotionHold, readPromotionHolds } from "@/lib/sms/promotion-guard";
 import { isFilterCode, filterNotice } from "@/lib/sms/receipt";
 import { saveSmsResult } from "@/lib/sms/save-result";
 import { getTeamContext } from "@/lib/team";
@@ -181,6 +182,9 @@ export async function POST(request: Request) {
       if (stale) return NextResponse.json({error:stale.error, code:stale.code},{status:stale.status});
     }
   }
+
+  const hold = promotionHold(await readPromotionHolds(supabase), mobile, Boolean(retryOf));
+  if (hold) return NextResponse.json({error:hold}, {status:409});
 
   const usePanel = hasPanelCredentials();
   const configError = meliPayamakConfigError(usePanel);

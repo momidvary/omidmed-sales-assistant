@@ -1,3 +1,4 @@
+import { isBlocked, isTextRejection11 } from "@/lib/sms/follow-up";
 import { needsFilterReview } from "@/lib/sms/receipt";
 import { normalizeIranMobile } from "@/lib/sms/melipayamak";
 import { normalizeSearchText } from "@/lib/search/normalize";
@@ -113,7 +114,7 @@ export async function loadIntroQueue(
     if (
       row.source !== "prospect_intro" &&
       !row.request_success &&
-      row.delivery_status !== "unknown" && !needsFilterReview(row)
+      row.delivery_status !== "unknown" && !needsFilterReview(row) && !isBlocked(row) && !isTextRejection11(row)
     )
       continue;
     const mobile = normalizeIranMobile(row.recipient);
