@@ -227,6 +227,7 @@ export default async function SellerDesk({
     >
       <AutoReceipts />
       <div className={styles.desk}>
+        <Link prefetch={false} href="/sales/holoo">استعلام خریدهای هلو با شمارهٔ موبایل</Link>
         <Link prefetch={false} href="/sales/trust">راهنمای فروش · کیفیت کالا و ارسال رایگان</Link>
         <section className={styles.banner}>
           <div>

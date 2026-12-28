@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "امیدمد | مربی فروش محلی",
   "description": "استعلام فقط‌خواندنی خریدهای هلو در امیدمد و تمرین فروش با نمونه‌های محلی",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "permissions": [
     "activeTab",
     "scripting",
@@ -17,9 +17,11 @@
     "default_title": "نمونه‌های فروش امیدمد"
   },
   "content_security_policy": {
-    "extension_pages": "script-src 'self'; object-src 'none'; connect-src https://omidmed-sales-assistant.vercel.app"
+    "extension_pages": "script-src 'self'; object-src 'none'; connect-src 'none'"
   },
-  "optional_host_permissions": [
-    "https://omidmed-sales-assistant.vercel.app/*"
-  ]
+  "externally_connectable": {
+    "matches": [
+      "https://omidmed-sales-assistant.vercel.app/*"
+    ]
+  }
 }
