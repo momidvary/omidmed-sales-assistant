@@ -5,20 +5,30 @@
   let active;
   function scan(){
     const wa = location.hostname==="web.whatsapp.com";
-    const root=wa ? document.querySelector("#main") : document.querySelector(".chat.active .bubbles, .chat.active .messages-container");
+    const root=wa ? document.querySelector("#main, [data-testid=conversation-panel-messages]") : document.querySelector(".chat.active .bubbles, .chat.active .messages-container");
     if(!root || !root.getClientRects().length) return null;
     const items=[];
+    let blocked=false;
     const selector=wa ? "[data-id]":".bubble[data-peer-id][data-mid]";
     for(const node of root.querySelectorAll(selector)) {
-      if(!node.getClientRects().length) continue;
+      if(!node.getClientRects().length || node.closest("aside,footer,header,[contenteditable=true]")) continue;
       let id,peer,out,body;
       if(wa){
-        const m=/^(true|false)_(\d+(?:@c\.us|@lid))_([a-zA-Z0-9]+)$/.exec(node.dataset.id);
+        const raw=node.dataset.id;
+        if(/^(?:true|false)_.*@(?:g\.us|broadcast|newsletter)_/.test(raw))return null;
+        const m=/^(true|false)_(\d+(?::\d+)?@(?:c\.us|s\.whatsapp\.net|lid))_([a-zA-Z0-9_.=-]+)$/.exec(raw);
         if(!m) continue;
-        [, ,peer,id]=m;
+        peer=m[2];
+        id=raw;
         out=m[1]==="true";
-        if(!node.closest(out?".message-out":".message-in") && !node.querySelector(out?".message-out":".message-in"))continue;
-        body=node.querySelector("[data-pre-plain-text] span.selectable-text");
+        const opposite=out?".message-in":".message-out";
+        if(node.closest(opposite)||node.querySelector(opposite))return null;
+        const content=node.querySelector("[data-pre-plain-text]")||node;
+        body=content.querySelector("span.selectable-text, [data-testid=msg-text], [data-testid=selectable-text], .copyable-text.selectable-text");
+        if(!body&&content.matches(".selectable-text,[data-testid=msg-text]"))body=content;
+        if(content.querySelector("blockquote,.reply,.reply-message,[data-testid*=quoted]"))body=null;
+        if(!body){blocked=true;continue}
+        blocked=false;
       }else{
         peer=node.dataset.peerId;
         if(!/^[1-9]\d*$/.test(peer)) continue;
@@ -31,8 +41,8 @@
       items.push({peer,id,out,body});
     }
     const peers=new Set(items.map(x=>x.peer));
-    if(peers.size!==1 || !items.some(x=>x.out) || !items.some(x=>!x.out)) return null;
-    return {root,peer:items[0].peer,items};
+    if(peers.size!==1 || (!wa && (!items.some(x=>x.out) || !items.some(x=>!x.out)))) return null;
+    return {root,peer:items[0].peer,items,blocked};
   }
   function stop(){
     if(!active)return;
@@ -41,7 +51,7 @@
   function tick(){
     try{
       const data=scan();
-      if(!active || !data || active.root!==data.root || active.peer!==data.peer ||
+      if(!active || !data || data.blocked || active.root!==data.root || active.peer!==data.peer ||
          active.url!==location.href || Date.now()>active.until || !active.badge.isConnected){stop();return;}
       const pos=data.items.findLastIndex(x=>active.last===x.id);
       if(pos===-1){stop();return;}
@@ -65,18 +75,21 @@
   }
   globalThis.omidmedWatcher=(action)=>{
     if(action==="stop")stop();
-    if(action==="start" && !active){
+    if((action==="start"||action==="includeLast") && !active){
       const data=scan();
-      if(!data)return {running:false,readable:false};
+      if(!data||data.blocked)return {running:false,readable:false};
       const badge=document.createElement("button");
       badge.type="button";badge.textContent="● ثبت کاری امیدمد | توقف";
       badge.style.cssText="position:fixed;top:8px;left:45%;background:#922a16;color:white;z-index:2147483647;font:14px Tahoma;border:2px solid white;padding:7px;border-radius:10px;cursor:pointer";
       badge.onclick=stop;document.body.appendChild(badge);
       active={root:data.root,peer:data.peer,url:location.href,badge,until:Date.now()+8*3600000,
-        seen:new Set(data.items.map(x=>x.id)),last:data.items.at(-1).id,q:""};
+        seen:new Set(data.items.map(x=>x.id)),last:data.items.at(-1).id,q:action==="includeLast"&&!data.items.at(-1).out ? data.items.at(-1).body.innerText.trim().slice(0,800) : ""};
       tick();
     }
-    return {running:!!active,readable:true};
+    if(active && action==="status"){
+      clearTimeout(active.timer);tick();
+    }
+    return {running:!!active,readable:true,question:active?.q||""};
   };
   window.addEventListener("pagehide",stop);
 })();

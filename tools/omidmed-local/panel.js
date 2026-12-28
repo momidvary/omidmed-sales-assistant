@@ -74,22 +74,27 @@ async function watch(action){
     await chrome.scripting.executeScript({target:{tabId:tab.id},files:["watch.js"]});
     const [row]=await chrome.scripting.executeScript({target:{tabId:tab.id},func:a=>globalThis.omidmedWatcher(a),args:[action]});
     running=row.result.running;
+    $("currentRow").hidden=running;
+    if(running && row.result.question && !editing && !$("question").value){
+      field("question",redact(row.result.question));$("suggest").click();
+    }
+    if(!running)$("current").checked=false;
     $("status").textContent=running?"ثبت نمونهٔ کاری روشن است":"ثبت خودکار خاموش است";
     $("watch").textContent=running?"توقف ثبت":"شروع ثبت همین گفت‌وگو";
     $("watch").className=running?"danger":"";
-    notify(row.result.readable?"":"چت یا جهت پیام‌ها قابل تشخیص نیست. از فرم پایین استفاده کنید.");
+    notify(row.result.readable?"":"ثبت شروع نشد. آخرین پیام متنی چت خصوصی را روی صفحه بیاورید و دوباره امتحان کنید. برای روش دستی متن پیام را انتخاب و افزونه را دوباره باز کنید.");
   }catch{notify("امکان دسترسی به این صفحه نیست. ثبت دستی در دسترس است.");}
 }
 $("watch").onclick=async()=>{
   if(!running&&!confirm("این چت فقط کاری است و طرفین از ثبت نمونه برای آموزش فروش مطلع‌اند؟"))return;
-  await watch(running?"stop":"start");
+  await watch(running?"stop":$("current").checked?"includeLast":"start");
 };
 async function init(){
   [tab]=await chrome.tabs.query({active:true,currentWindow:true});
   via=service(tab?.url);
   $("site").textContent=via||"ثبت دستی";
   edit();await send({type:"list"});
-  if(!via)return;
+  if(!via){$("holoo").open=true;return;}
   $("live").hidden=false;
   await watch("status");
   try{

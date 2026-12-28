@@ -1,18 +1,19 @@
 <!doctype html><html lang="fa" dir="rtl"><meta charset="utf-8">
 <title>مربی فروش امیدمد</title><link rel="stylesheet" href="style.css">
-<header><div><strong>امیدمد</strong> · مربی فروش</div><span id="site"></span></header>
+<header><div><strong>امیدمد</strong> · مربی فروش ۰.۴</div><span id="site"></span></header>
 <main>
-<details id="holoo" open><summary>خریدهای هلو</summary>
-<p>در همین نمایهٔ کروم <a href="https://omidmed-sales-assistant.vercel.app/" target="_blank" rel="noreferrer">وارد امیدمد شوید</a>. با استعلام فقط شمارهٔ واردشده به امیدمد فرستاده می‌شود. نتیجه ذخیره نمی‌شود.</p>
+<details id="holoo"><summary>خریدهای هلو</summary>
+<p>در همین نمایهٔ کروم <a href="https://omidmed-sales-assistant.vercel.app/" target="_blank" rel="noreferrer">وارد امیدمد شوید</a>. استعلام در تب جدید باز می‌شود. فقط شمارهٔ واردشده به امیدمد فرستاده می‌شود.</p>
 <form id="holooForm" autocomplete="off">
 <label>موبایل مشتری<input id="mobile" type="tel" dir="ltr" maxlength="32" placeholder="09…" required autocomplete="off"></label>
 <div class="line"><button type="submit" id="lookup">استعلام از هلو</button><button type="button" class="light" id="forget">پاک کردن</button></div>
 </form>
-<div role="status" id="history"></div>
+<a href="https://omidmed-sales-assistant.vercel.app/sales/holoo" target="_blank" rel="noreferrer">استعلام مستقیم در امیدمد</a><div role="status" id="history"></div>
 </details>
 <section id="live" hidden>
 <strong id="status">ثبت خودکار خاموش است</strong>
-<p>فقط با اطلاع طرفین و در گفت‌وگوی کاری یک‌به‌یک روشن کنید. فقط سؤال و اولین پاسخ متنی جدید در همین گفت‌وگو، حداکثر ۸ ساعت.</p>
+<p>فقط با اطلاع طرفین و در گفت‌وگوی کاری یک‌به‌یک روشن کنید. سؤال جدید و اولین جواب متنی شما تا ۸ ساعت روی همین دستگاه ثبت می‌شود. هنگام تغییر چت، ثبت متوقف می‌شود.</p>
+<label id="currentRow"><input type="checkbox" id="current"> آخرین پیام متنی مشتری در همین چت را هم به‌عنوان سؤال بگیر</label>
 <button id="watch">شروع ثبت همین گفت‌وگو</button>
 </section>
 <div role="status" id="notice"></div>
