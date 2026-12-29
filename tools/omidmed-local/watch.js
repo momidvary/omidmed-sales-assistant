@@ -2,7 +2,7 @@
 // cookies or network traffic. Do not retain contact keys outside this tab.
 (() => {
   if (globalThis.omidmedWatcher) return;
-  let active;
+  let active, calibration;
   const quote = [
     "blockquote",
     ".reply",
@@ -21,14 +21,15 @@
   const isPreview = quote + ",[role=button],button,[aria-hidden=true]";
   // Quoted previews can be siblings of the actual message, with their own
   // data-id, direction and data-pre-plain-text. Never read a preview as text.
-  function replyBody(node) {
-    const candidates = [...node.querySelectorAll(waText)].filter(
+  function replyBody(node, selector = waText) {
+    const candidates = [node, ...node.querySelectorAll(selector)].filter(
       (el) =>
-        el.getClientRects().length &&
+        el.matches(selector) &&
+        visible(el) &&
         !el.closest(skip) &&
-        !node.contains(el.closest(isPreview)) &&
+        !el.closest(isPreview) &&
         !el.querySelector(isPreview) &&
-        !el.querySelector(waText),
+        !el.querySelector(selector),
     );
     return candidates.length === 1 ? candidates[0] : null;
   }
@@ -78,7 +79,139 @@
     );
     return { header, label, title, direct };
   }
-  function scanWhatsApp(root) {
+  // Opaque WhatsApp IDs carry no reliable direction. Only use the physical
+  // position of a bubble after the seller identifies their own side. Text
+  // alignment (especially RTL vs LTR), colours and absence of ticks are not cues.
+  const rowSelector = "[role=row],[data-testid=msg-container]";
+  const idSelector = "[data-id],[data-message-id],[data-msg-id]";
+  const plain = "[data-pre-plain-text]";
+  function bubbleSide(root, row, body, panel) {
+    let box;
+    // Use the outer bubble, not an inline span or a short line inside it.
+    for (
+      let el = body?.parentElement || row;
+      el && el !== root && root.contains(el);
+      el = el.parentElement
+    ) {
+      const rect = el.getBoundingClientRect();
+      if (
+        rect.width &&
+        rect.height &&
+        rect.width < panel.width * 0.94 &&
+        getComputedStyle(el).display !== "inline"
+      )
+        box = rect;
+      if (el === row && row.matches(rowSelector)) break;
+      if (
+        el.parentElement === root ||
+        (el.parentElement?.childElementCount > 1 &&
+          [...el.parentElement.children].some(
+            (child) =>
+              child !== el &&
+              (child.matches(plain + "," + waText) ||
+                child.querySelector(plain + "," + waText)),
+          ))
+      )
+        break;
+    }
+    if (!box || !panel.width) return;
+    const left = box.left - panel.left,
+      right = panel.right - box.right;
+    const near = Math.min(left, right);
+    if (
+      near < -2 ||
+      near > panel.width * 0.25 ||
+      Math.abs(left - right) < panel.width * 0.08
+    )
+      return;
+    return left < right ? "left" : "right";
+  }
+  function calibratedRows(root, anchor, side, isRow) {
+    if (!anchor?.direct && !(active?.side && sameAnchor(active.anchor, anchor)))
+      return failed("identity");
+    const rows = new Set();
+    const markers = root.querySelectorAll(
+      [rowSelector, idSelector, plain, waText].join(","),
+    );
+    for (const el of markers) {
+      if (!isRow(el) || el.closest(isPreview)) continue;
+      // Use one stable element for a row, including media-only boundaries.
+      const row =
+        el.closest("[role=row]") || el.closest("[data-testid=msg-container]");
+      if (row && root.contains(row)) {
+        rows.add(row);
+        continue;
+      }
+      if (el.querySelector(rowSelector)) continue;
+      if (el.matches(idSelector) && el.querySelector(plain + "," + idSelector))
+        continue;
+      const parent = el.closest(plain) || el.closest(idSelector);
+      rows.add(
+        parent && root.contains(parent) && parent !== root ? parent : el,
+      );
+    }
+    const panel = root.getBoundingClientRect();
+    const items = [];
+    let readable = false,
+      positioned = false;
+    for (const row of rows) {
+      const text =
+        row.matches(waText) ||
+        [...row.querySelectorAll(waText)].some((el) => !el.closest(isPreview));
+      // Timestamps and media labels may also have dir attributes. Restrict
+      // generic spans to the message content when metadata is present.
+      const content =
+        row.matches(plain) || row.querySelector(plain)
+          ? plain + " span:is([dir=auto],[dir=rtl],[dir=ltr])"
+          : "span[dir=auto]";
+      const body = replyBody(row, text ? waText : content);
+      const edge = body && bubbleSide(root, row, body, panel);
+      readable ||= !!body;
+      positioned ||= !!edge;
+      const out = edge ? edge === side : undefined;
+      if (
+        edge &&
+        side &&
+        !out &&
+        [
+          ...row.querySelectorAll(
+            '[data-icon="msg-check"],[data-icon="msg-dblcheck"],[data-testid="msg-dblcheck"]',
+          ),
+        ].some((el) => visible(el) && !el.closest(quote))
+      )
+        return failed("conflict");
+      items.push({ id: row, out, body: edge ? body : null });
+    }
+    diagnostic +=
+      (rows.size ? "R" : "-") +
+      (readable ? "T" : "-") +
+      (positioned ? "P" : "-");
+    if (!positioned && !active) return failed(readable ? "layout" : "text");
+    if (!side) {
+      clearTimeout(calibration?.timer);
+      calibration = {
+        root,
+        anchor,
+        last: items.at(-1).id,
+        url: location.href,
+        timer: setTimeout(() => {
+          calibration = undefined;
+        }, 60000),
+      };
+      return failed("side");
+    }
+    if (
+      !active &&
+      (!calibration ||
+        calibration.root !== root ||
+        !sameAnchor(calibration.anchor, anchor) ||
+        calibration.url !== location.href ||
+        !rows.has(calibration.last))
+    )
+      return failed("changed");
+    return { root, peer: "", anchor, items, side };
+  }
+  function scanWhatsApp(root, side) {
     const main = root.closest("#main") || root;
     const header = main.querySelector("header");
     if (
@@ -90,9 +223,7 @@
       return failed("group");
     const isRow = (node) =>
       visible(node) && !node.closest(skip) && !node.closest(quote);
-    const marked = [
-      ...root.querySelectorAll("[data-id],[data-message-id],[data-msg-id]"),
-    ].filter(isRow);
+    const marked = [...root.querySelectorAll(idSelector)].filter(isRow);
     const directions = [...root.querySelectorAll(directionSelector)]
       .filter(isRow)
       .filter((el) => !el.parentElement?.closest(directionSelector));
@@ -124,13 +255,15 @@
     const anchor = contactAnchor(main);
     // Only structural flags go to the popup. No names, DOM, text, or IDs.
     diagnostic = [
-      "W2",
+      "W3",
       marked.length ? "I" : "-",
       parsed.length ? "K" : "-",
       directions.length ? "D" : "-",
       anchor?.direct ? "C" : anchor ? "H" : "-",
       unfamiliar ? "U" : "-",
     ].join("");
+    if (!parsed.length && !directions.length && !unfamiliar)
+      return calibratedRows(root, anchor, side, isRow);
     const uncovered = directions.some(
       (el) => !parsed.some((r) => r.node.contains(el) || el.contains(r.node)),
     );
@@ -176,7 +309,7 @@
       before.title === after.title
     );
   }
-  function scan() {
+  function scan(side = active?.side) {
     diagnostic = "";
     const wa = location.hostname === "web.whatsapp.com";
     const root = wa
@@ -196,7 +329,7 @@
       )
     )
       return failed("group");
-    if (wa) return scanWhatsApp(root);
+    if (wa) return scanWhatsApp(root, side);
     const items = [];
     for (const node of root.querySelectorAll(
       ".bubble[data-peer-id][data-mid]",
@@ -307,12 +440,18 @@
       stop();
     }
   }
-  globalThis.omidmedWatcher = (action, mobile) => {
+  globalThis.omidmedWatcher = (action, mobile, side) => {
     if (action === "stop") stop();
     if ((action === "start" || action === "includeLast") && !active) {
-      const data = scan();
+      if (side && side !== "right" && side !== "left")
+        return { running: false, readable: false, reason: "direction" };
+      const data = scan(side);
+      if (side && data && !data.side)
+        return { running: false, readable: false, reason: "changed" };
       if (!data)
         return { running: false, readable: false, reason: problem, diagnostic };
+      clearTimeout(calibration?.timer);
+      calibration = undefined;
       const badge = document.createElement("button");
       badge.type = "button";
       badge.textContent = "● ثبت کاری امیدمد | توقف";
@@ -322,6 +461,7 @@
       document.body.appendChild(badge);
       active = {
         root: data.root,
+        side: data.side,
         peer: data.peer,
         anchor: data.anchor,
         url: location.href,
