@@ -159,6 +159,46 @@ with sync_playwright() as p:
     }""")
     assert page.evaluate('omidmedWatcher("includeLast").reason') == "side"
     assert page.evaluate('omidmedWatcher("includeLast",null,"right").question') == "question"
+    # A reply appears, then the next browser event switches to another chat.
+    page.evaluate("""() => {
+      reset();hint.textContent="contact info";bubble("left","چند وقته آماده میشه؟");
+      omidmedWatcher("includeLast");omidmedWatcher("includeLast",null,"right");
+    }""")
+    page.evaluate("""async () => {
+      bubble("right","فردا آماده میشه");
+      await new Promise(resolve=>setTimeout(resolve,30));
+      document.querySelector("header span").title="Other";
+      list.replaceChildren();bubble("left","different contact");
+      omidmedWatcher("status");
+    }""")
+    assert not page.evaluate('omidmedWatcher("status").running')
+    assert page.evaluate("turns") == [[False,"چند وقته آماده میشه؟"],[True,"فردا آماده میشه"]], page.evaluate("turns")
+    # Recovery is only a preview on an explicitly active, unchanged chat.
+    page.evaluate("""() => {
+      window.replay=()=>{
+        omidmedWatcher("start");
+        const state=omidmedWatcher("start",null,"right");
+        return omidmedWatcher("recover",null,null,{session:state.session,question:"آماده میشه؟"});
+      };
+      reset();bubble("left","آماده میشه؟");bubble("right","فردا");bubble("right","بعدازظهر");
+    }""")
+    assert page.evaluate('replay().reply') == "فردا\nبعدازظهر"
+    assert not page.evaluate('turns')
+    page.evaluate('reset();bubble("left","آماده میشه؟");bubble("right","اول");bubble("left","آماده میشه؟");bubble("right","دوم")')
+    assert page.evaluate('replay().error') == "ambiguous"
+    page.evaluate('reset();bubble("left","آماده میشه؟");bubble("right","شماره حساب نمونه")')
+    assert page.evaluate('replay().error') == "unsafe"
+    assert page.evaluate('omidmedWatcher("recover",null,null,{session:"expired"}).error') == "inactive"
+    assert not page.evaluate("turns")
+    # Rendering in two phases shouldn't lose or duplicate a reply.
+    page.evaluate("""async () => {
+      reset();bubble("left","سؤال");omidmedWatcher("includeLast");omidmedWatcher("includeLast",null,"right");
+      bubble("right","");await new Promise(r=>setTimeout(r,10));
+      list.lastChild.querySelector("span").textContent="پاسخ";
+      document.body.dispatchEvent(new Event("pointerdown"));
+      omidmedWatcher("status");
+    }""")
+    assert page.evaluate("turns") == [[False,"سؤال"],[True,"پاسخ"]]
     # Render the actual popup with a mocked activeTab to exercise both clicks.
     page.evaluate("""html => {
       reset(); bubble("left","پد دارید؟");
@@ -184,5 +224,51 @@ with sync_playwright() as p:
     assert page.evaluate("turns") == [[False, "پد دارید؟"]]
     page.locator("#watch").click()
     assert not page.evaluate('omidmedWatcher("status").running')
+    # Run the real worker against an in-memory Chrome store. The seller must
+    # approve the recovered text; no new sample or fake response time.
+    page.evaluate("""() => {
+      window.importScripts=()=>{};
+      const storage=()=>{
+        let data={};
+        return {setAccessLevel:()=>{}, get:async()=>structuredClone(data),
+          set:async v=>{Object.assign(data,structuredClone(v))},
+          remove:async key=>{delete data[key]}};
+      };
+      chrome.storage={local:storage(),session:storage()};
+      chrome.alarms={onAlarm:{addListener:()=>{}}};
+      chrome.runtime={
+        getURL:()=> "chrome-extension://example/index.html",
+        onInstalled:{addListener:()=>{}},
+        onMessageExternal:{addListener:()=>{}},
+        onMessage:{addListener:fn=>window.receive=fn},
+        sendMessage:m=>new Promise(resolve=>receive(m,{
+          url:["turn","end"].includes(m.type)?location.href:chrome.runtime.getURL(),frameId:0
+        },resolve))
+      };
+    }""")
+    page.add_script_tag(path=str(watch.with_name("worker.js")))
+    page.evaluate("""async () => {
+      reset();bubble("left","آماده میشه؟");bubble("right","فردا");
+      await chrome.storage.local.set({rows:[{id:crypto.randomUUID(),at:Date.now(),
+        question:"آماده میشه؟",reply:"",channel:"واتساپ",result:"open",approved:false}]});
+      await watch("start");await watch("start","right");
+    }""")
+    page.get_by_text("یافتن پاسخ در همین چت",exact=True).click()
+    page.wait_for_function('document.getElementById("reply").value==="فردا"')
+    assert not page.evaluate('chrome.storage.local.get("rows").then(x=>x.rows[0].reply)')
+    page.locator("#save").click()
+    result=page.evaluate('chrome.storage.local.get("rows").then(x=>x.rows)')
+    assert len(result)==1 and result[0]["approved"] and result[0]["reply"]=="فردا"
+    assert "answered" not in result[0]
+    page.evaluate("""async () => {
+      bubble("left","سؤال تازه");
+      await new Promise(r=>setTimeout(r,10));
+      bubble("right","پاسخ تازه");
+    }""")
+    page.wait_for_function('document.body.innerText.includes("● پاسخ ثبت شد")')
+    page.evaluate('document.querySelector("header span").title="Next";list.replaceChildren();bubble("left","unrelated")')
+    page.wait_for_function('!omidmedWatcher("status").running')
+    result=page.evaluate('chrome.storage.local.get("rows").then(x=>x.rows)')
+    assert len(result)==2 and result[0]["reply"]=="پاسخ تازه" and result[0]["question"]=="سؤال تازه"
     browser.close()
     print("WhatsApp reply, ambiguous text, change of peer and group checks passed")
