@@ -12,3 +12,8 @@ article{border-top:1px solid #e4efee;margin:8px 0;overflow-wrap:anywhere;white-s
 #history div{padding:3px 0;border-bottom:1px solid #edf5f2}
 #holoo a{color:#05655a;font-weight:600}
 #currentRow{font-size:12px;color:#07564e}#current{display:inline-block;width:auto;accent-color:#05665e}
+#advice{background:#f8fffc;border-color:#82caba;box-shadow:0 3px 10px #0e4a4410}
+#incoming{border-right:3px solid #68bcb1;padding:2px 8px;overflow-wrap:anywhere}
+#basis,#linked{color:#08675f;font-size:12px}
+#draft{min-height:110px;background:white;font-size:14px}#copyDraft{width:100%}
+[hidden]{display:none!important}button:disabled{opacity:.55}

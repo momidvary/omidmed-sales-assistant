@@ -11,14 +11,7 @@ el("reset").addEventListener("click", clear);
 number.addEventListener("input", () => (result.textContent = ""));
 el("holooForm").onsubmit = async (e) => {
   e.preventDefault();
-  const mobile = number.value
-    .trim()
-    .replace(/[۰-۹٠-٩]/g, (d) =>
-      String(d.charCodeAt(0) - (d.charCodeAt(0) > 1750 ? 1776 : 1632)),
-    )
-    .replace(/[ ()\u200e\u200f\u200c\u00a0-]/g, "")
-    .replace(/^(?:0098|\+?98)(?=9)/, "0")
-    .replace(/^(9\d{9})$/, "0$1");
+  const mobile = mobileOf(number.value);
   if (!/^09\d{9}$/.test(mobile)) {
     result.textContent = "یک شمارهٔ کامل موبایل وارد کنید.";
     return;

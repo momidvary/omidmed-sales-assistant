@@ -43,7 +43,7 @@ export async function POST(request: Request) {
     return reply({ error: "ambiguous" }, 409);
   const { data: sales, error } = await db
     .from("invoices")
-    .select("id,invoice_date")
+    .select("id,invoice_date,holo_creation_at")
     .eq("owner_id", team.ownerId)
     .eq("customer_id", p.id)
     .eq("source", "holo_agent")
@@ -74,6 +74,9 @@ export async function POST(request: Request) {
     name: p.name,
     city: p.city,
     profileSyncedAt: p.holo_last_synced_at,
-    purchases: recentPurchases(sales, lines.data),
+    purchases: recentPurchases(sales, lines.data).map((purchase, i) => ({
+      ...purchase,
+      createdAt: sales[i].holo_creation_at ?? null,
+    })),
   });
 }
