@@ -181,7 +181,7 @@ $("clear").onclick = async () => {
     edit();
   }
 };
-async function watch(action) {
+async function watch(action, side = "") {
   try {
     await chrome.scripting.executeScript({
       target: { tabId: tab.id },
@@ -189,9 +189,12 @@ async function watch(action) {
     });
     const [row] = await chrome.scripting.executeScript({
       target: { tabId: tab.id },
-      func: (a) => globalThis.omidmedWatcher(a),
-      args: [action],
+      func: (a, s) => globalThis.omidmedWatcher(a, undefined, s),
+      args: [action, side],
     });
+    const chooseSide = row.result.reason === "side";
+    $("sides").hidden = !chooseSide;
+    $("watch").hidden = chooseSide;
     running = row.result.running;
     session = row.result.session;
     turn = row.result.turn;
@@ -212,14 +215,25 @@ async function watch(action) {
     } else {
       sales = undefined;
       $("advice").hidden = true;
-      $("current").checked = false;
+      if (!chooseSide) $("current").checked = false;
     }
     $("status").textContent = running
       ? "ثبت نمونهٔ کاری روشن است"
       : "ثبت خودکار خاموش است";
     $("watch").textContent = running ? "توقف ثبت" : "شروع ثبت همین گفت‌وگو";
     $("watch").className = running ? "danger" : "";
+    if (chooseSide) {
+      notify("");
+      $("sides").scrollIntoView({ block: "nearest" });
+      return;
+    }
     const explanations = {
+      layout:
+        "جای حباب پیام روشن نیست. پنجرهٔ واتساپ را بزرگ کنید و یک پیام کوتاه را روی صفحه بیاورید.",
+      text: "پیام متنی قابل تفکیک پیدا نشد. یک پیام سادهٔ بدون نقل‌قول را روی صفحه بیاورید.",
+      conflict:
+        "سمت انتخابی با تیک ارسال واتساپ سازگار نیست. دوباره شروع کنید و سمت پیام‌های تیک‌دار خودتان را انتخاب کنید.",
+      changed: "چت تغییر کرد یا زمان انتخاب تمام شد. دوباره شروع کنید.",
       panel:
         "صفحهٔ گفت‌وگو پیدا نشد. یک چت خصوصی را باز کنید و تا بارگذاری پیام‌ها صبر کنید.",
       group: "ثبت گروه، کانال و پیام همگانی فعال نیست.",
@@ -244,6 +258,12 @@ async function watch(action) {
   } catch {
     notify("امکان دسترسی به این صفحه نیست. ثبت دستی در دسترس است.");
   }
+}
+for (const side of ["right", "left"]) {
+  $(side).onclick = async () => {
+    if (running || $("sides").hidden) return;
+    await watch($("current").checked ? "includeLast" : "start", side);
+  };
 }
 $("watch").onclick = async () => {
   if (
