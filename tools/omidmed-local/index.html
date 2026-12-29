@@ -1,19 +1,33 @@
 <!doctype html><html lang="fa" dir="rtl"><meta charset="utf-8">
 <title>مربی فروش امیدمد</title><link rel="stylesheet" href="style.css">
-<header><div><strong>امیدمد</strong> · مربی فروش ۰.۴</div><span id="site"></span></header>
+<header><div><strong>امیدمد</strong> · دستیار فروش ۰.۵</div><span id="site"></span></header>
 <main>
-<details id="holoo"><summary>خریدهای هلو</summary>
+<section id="advice" hidden>
+<div class="line"><strong>پیشنهاد پاسخ</strong><span id="basis"></span></div>
+<p id="incoming"></p>
+<textarea id="draft" aria-label="پیش‌نویس قابل ویرایش" maxlength="800"></textarea>
+<p id="reason"></p>
+<button id="copyDraft">کپی برای بازبینی در چت</button>
+<small id="copyStatus" role="status"></small>
+</section>
+<details id="holoo"><summary>خریدهای هلو و اتصال به همین چت</summary>
 <p>در همین نمایهٔ کروم <a href="https://omidmed-sales-assistant.vercel.app/" target="_blank" rel="noreferrer">وارد امیدمد شوید</a>. استعلام در تب جدید باز می‌شود. فقط شمارهٔ واردشده به امیدمد فرستاده می‌شود.</p>
 <form id="holooForm" autocomplete="off">
 <label>موبایل مشتری<input id="mobile" type="tel" dir="ltr" maxlength="32" placeholder="09…" required autocomplete="off"></label>
 <div class="line"><button type="submit" id="lookup">استعلام از هلو</button><button type="button" class="light" id="forget">پاک کردن</button></div>
 </form>
+<div id="bindRow" hidden>
+<p>تب امیدمد را باز و وارد حساب شوید. برای استفاده از سه خرید اخیر فقط شمارهٔ بالا استعلام می‌شود. نام و شهر را با همین چت تطبیق دهید.</p>
+<button id="bind">اتصال این چت به هلو</button>
+<button id="unlink" class="danger" hidden>قطع ارتباط این چت</button>
+<div id="linked" role="status"></div>
+</div>
 <a href="https://omidmed-sales-assistant.vercel.app/sales/holoo" target="_blank" rel="noreferrer">استعلام مستقیم در امیدمد</a><div role="status" id="history"></div>
 </details>
 <section id="live" hidden>
 <strong id="status">ثبت خودکار خاموش است</strong>
-<p>فقط با اطلاع طرفین و در گفت‌وگوی کاری یک‌به‌یک روشن کنید. سؤال جدید و اولین جواب متنی شما تا ۸ ساعت روی همین دستگاه ثبت می‌شود. هنگام تغییر چت، ثبت متوقف می‌شود.</p>
-<label id="currentRow"><input type="checkbox" id="current"> آخرین پیام متنی مشتری در همین چت را هم به‌عنوان سؤال بگیر</label>
+<p>فقط با اطلاع طرفین و در گفت‌وگوی کاری یک‌به‌یک روشن کنید. سؤال‌های جدید و جواب‌های متنی چندبخشی شما تا ۸ ساعت روی همین دستگاه ثبت می‌شود. هنگام تغییر چت، ثبت متوقف می‌شود.</p>
+<label id="currentRow"><input type="checkbox" id="current"> تا ۵ پیام متنی بی‌پاسخ آخر همین چت را هم بگیر</label>
 <button id="watch">شروع ثبت همین گفت‌وگو</button>
 </section>
 <div role="status" id="notice"></div>
@@ -29,7 +43,7 @@
 <div class="line"><strong id="heading">نمونهٔ کاری تازه</strong><button class="light" id="reset">پاک کردن فرم</button></div>
 <label>پیام‌رسان<select id="via"></select></label>
 <label>سؤال مشتری<textarea id="question" maxlength="800" placeholder="متن انتخاب‌شده یا خلاصهٔ سؤال را وارد کنید"></textarea></label>
-<button id="suggest" class="light">پیدا کردن پاسخ‌های مشابه من</button>
+<button id="suggest" class="light">پیشنهاد پاسخ و نمونه‌های مشابه</button>
 <div id="matches"></div>
 <label>پاسخی که دادم<textarea id="reply" maxlength="800" placeholder="پاسخ واقعی خودت را بنویس یا بچسبان"></textarea></label>
 <label>نتیجهٔ اعلام‌شده توسط من<select id="result"><option value="open">در حال پیگیری</option><option value="won">فاکتور صادر شد</option><option value="lost">خرید نکرد</option></select></label>
@@ -43,8 +57,8 @@
 <button class="light" id="more" hidden>نمایش بیشتر</button>
 </section>
 <details><summary>حریم خصوصی و مدیریت داده</summary>
-<p>نمونه‌ها فقط در این نمایهٔ کروم ذخیره می‌شوند، حداکثر ۵۰۰ نمونه تا ۹۰ روز. اطلاعات در این نمایه رمزگذاری جداگانه ندارد. از رایانهٔ مشترک استفاده نکنید. برای توقف نشان قرمز را بزنید یا تب را ببندید. استعلام هلو از نسخهٔ همگام‌شدهٔ امیدمد است. متن چت فرستاده نمی‌شود. نوشتن در هلو، آموزش مدل یا ارسال خودکار انجام نمی‌شود.</p>
+<p>نمونه‌ها فقط در این نمایهٔ کروم ذخیره می‌شوند، حداکثر ۵۰۰ نمونه تا ۹۰ روز. اطلاعات در این نمایه رمزگذاری جداگانه ندارد. از رایانهٔ مشترک استفاده نکنید. برای توقف نشان قرمز را بزنید یا تب را ببندید. استعلام هلو از نسخهٔ همگام‌شدهٔ امیدمد است. متن چت فرستاده نمی‌شود. در حالت متصل، شناسهٔ مستعار پرونده و نشانهٔ خرید بعدی در نمونه می‌ماند. از شیوهٔ پاسخ‌گویی به‌صورت محلی یاد می‌گیریم. متن خام پاسخ‌ها فقط پس از بازبینی در نمونه‌های مشابه نمایش داده می‌شود. نوشتن در هلو، آموزش مدل یا ارسال خودکار انجام نمی‌شود.</p>
 <button class="light" id="export">خروجی نمونه‌های تأییدشده</button>
 <button class="danger" id="clear">حذف همهٔ نمونه‌ها</button>
 </details>
-</main><script src="core.js"></script><script src="panel.js"></script><script type="module" src="coach.js"></script><script type="module" src="holoo.js"></script></html>
+</main><script src="core.js"></script><script src="advisor.js"></script><script src="panel.js"></script><script type="module" src="coach.js"></script><script type="module" src="holoo.js"></script></html>

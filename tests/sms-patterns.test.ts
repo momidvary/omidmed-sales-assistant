@@ -121,3 +121,20 @@ test("with panel credentials, patterns go through the legacy BaseServiceNumber w
     else process.env.MELIPAYAMAK_PANEL_API_KEY = saved.key;
   }
 });
+
+test("requested reorder preview and approved body ID must agree, no prospect or implicit consent", async()=>{
+  const {patternBodyId, requestedReminderText, reminderEligible, reminderConfirmed}=await import("../src/lib/sms/patterns");
+  const current=configuredPatterns({}).find(p=>p.key==="followup")!;
+  assert.equal(patternBodyId(current,{}),549008);
+  const env={MELIPAYAMAK_PATTERN_REQUESTED_REORDER:"1234567"};
+  const approved=configuredPatterns(env).find(p=>p.key==="followup")!;
+  assert.equal(patternBodyId(approved,env),1234567);
+  assert.equal(approved.text,requestedReminderText);
+  assert.match(fillPatternText(approved,["کلینیک نمونه","02112345678"]),/کلینیک نمونه.*طبق درخواست.*02112345678/);
+  assert.equal(reminderConfirmed(true,current.text,approved),false);
+  assert.equal(reminderConfirmed(false,approved.text,approved),false);
+  assert.equal(reminderConfirmed(true,approved.text,approved),true);
+  for(const code of ["0","549008","abc","549005"])assert.equal(configuredPatterns({MELIPAYAMAK_PATTERN_REQUESTED_REORDER:code}).some(p=>p.key==="followup"),false);
+  for(const status of ["lost","prospect"])assert.equal(reminderEligible({status}),false);
+  assert.equal(reminderEligible({status:"active",archived_at:"2026-01-02"}),false);
+});

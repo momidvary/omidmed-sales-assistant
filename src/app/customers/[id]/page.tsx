@@ -894,7 +894,7 @@ export default async function CustomerPage({
               return state === "open" ? null : SETTLEMENT_LABELS[state];
             })(),
           }))}
-        patterns={configuredPatterns().map(({ key, button, description, text, variables }) => ({
+        patterns={configuredPatterns().filter(p => p.key !== "followup" || (!customer.archived_at && !["prospect","lost"].includes(customer.status) && Number(customer.purchase_count)>0)).map(({ key, button, description, text, variables }) => ({
           key,
           button,
           description,

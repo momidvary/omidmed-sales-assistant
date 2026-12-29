@@ -530,13 +530,13 @@ export default async function Home({
                         compact
                       />
 
-                      {/* The approved reorder pattern: service line, reaches every number. */}
+                      {/* Only buyers may request a reorder reminder. */}
                       <PatternSmsButtons
                         customerId={customer.id}
                         customerName={customer.name}
                         phone={customer.phone}
                         invoices={[]}
-                        patterns={reorderPattern}
+                        patterns={customer.status !== "prospect" && customer.status !== "lost" && numeric(customer.purchase_count)>0 ? reorderPattern : []}
                         compact
                       />
 
