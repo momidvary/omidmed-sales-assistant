@@ -93,3 +93,15 @@ test("someone asking for time should not receive another sales pitch", () => {
   assert.match(suggested.text, /هر وقت/);
   assert.doesNotMatch(suggested.text, /سفارش|قیمت|پد/);
 });
+
+test("bank details are not material for a sales prompt", () => {
+  for (const text of [
+    "بانک مقصد نمونه",
+    "صاحب سپرده نمونه",
+    "مبلغ انتقال آزمایشی",
+    "شبای مقصد",
+    "IR00 0000 0000 0000 0000 0000 00",
+    "۰۰۰۰-۰۰۰۰-۰۰۰۰-۰۰۰۰",
+  ])
+    assert.equal(advisor.draft("قیمت پد " + text, []).text, "");
+});
