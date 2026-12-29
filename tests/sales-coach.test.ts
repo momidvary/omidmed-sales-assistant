@@ -87,3 +87,9 @@ test("one credit for the closest earlier answer to the same buyer and product ov
     /تعدادی/,
   );
 });
+
+test("someone asking for time should not receive another sales pitch", () => {
+  const suggested = advisor.draft("سلام اجازه بدین پیدا کنم", [row]);
+  assert.match(suggested.text, /هر وقت/);
+  assert.doesNotMatch(suggested.text, /سفارش|قیمت|پد/);
+});
