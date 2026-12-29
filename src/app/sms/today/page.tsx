@@ -4,6 +4,7 @@ import AppShell from "@/components/app-shell";
 import AutoReceipts from "@/components/sms/auto-receipts";
 import { tehranDateKey } from "@/lib/finance/metrics";
 import { DAILY_SMS_TARGETS, DUE_SMS_GAP_DAYS, SMS_COOLDOWN_DAYS, WINBACK_COOLDOWN_DAYS } from "@/lib/sales/sms-targets";
+import { configuredPatterns, patternBodyId, requestedReminderText } from "@/lib/sms/patterns";
 import { displayedList } from "@/lib/sms/list-view";
 import { createClient } from "@/lib/supabase/server";
 
@@ -21,6 +22,7 @@ export default async function TodaySmsPage({
 }: {
   searchParams: Promise<{ limit?: string }>;
 }) {
+  const reminder = configuredPatterns().find(p => p.key === "followup");
   const params = await searchParams;
   const requested = Number.parseInt(params.limit ?? "", 10);
   const limit = Number.isFinite(requested)
@@ -65,6 +67,22 @@ export default async function TodaySmsPage({
           <Link href="/sms" className={styles.ready}>تاریخچه پیامک‌ها</Link>
         </div>
       </section>
+      <details className={todayStyles.card} id="reminder-template">
+        <summary>الگوی یادآوری خرید مجدد · {reminder ? "کد " + patternBodyId(reminder) : "غیرفعال"}</summary>
+        <p className={todayStyles.hint}>
+          الگو در این فهرست برای خریدار قبلی با اولویت زیاد نمایش داده می‌شود. فقط اگر مشتری یادآوری خواسته است، تیک تأیید را بزنید.
+          برای معرفی اولیه از بخش <Link href="/sales/intro">مشتریان بالقوه</Link> استفاده کنید.
+        </p>
+        {reminder && <p style={{whiteSpace:"pre-line"}}>{reminder.text}</p>}
+        {reminder?.text !== requestedReminderText && (
+          <>
+            <h3>متن پیشنهادی برای ثبت در ملی‌پیامک</h3>
+            <p className={todayStyles.hint}>این متن هنوز در برنامه فعال نیست. متغیر اول نام مشتری و متغیر دوم شمارهٔ تماس امیدمد است.</p>
+            <textarea aria-label="متن الگوی پیشنهادی" readOnly rows={4} style={{width:"100%",font:"inherit"}} value={requestedReminderText} />
+            <a href="https://login.melipayamak.com/" target="_blank" rel="noreferrer">ورود به پنل ملی‌پیامک</a>
+          </>
+        )}
+      </details>
 
       {!unavailableReason && (
         <p className={todayStyles.hint}>

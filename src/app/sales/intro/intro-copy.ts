@@ -10,6 +10,11 @@ export const PAD_INTRO_SMS = [
 ].join("\n");
 
 export const INTRO_OFFERS = [
+  { label: "آشنایی با کیفیت پد", text: [
+    "برای انتخاب پد فیزیوتراپی، عکس نزدیک روکش و دوخت را قبل از خرید ببینید.",
+    "برای دریافت عکس و قیمت روز، در واتس‌اپ امیدمد بنویسید «عکس پد»",
+    whatsapp,
+  ].join("\n") },
   { label: "پد و الکترود", text: PAD_INTRO_SMS },
   {
     label: "ملحفه رنگی",

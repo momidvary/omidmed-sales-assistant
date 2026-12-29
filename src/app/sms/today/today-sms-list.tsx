@@ -21,6 +21,7 @@ export type TodayTarget = ListViewTarget & {
   note: string | null;
   draft: string;
   patternAllowed: boolean;
+  patternText: string;
 };
 
 type Channel = "pattern" | "text";
@@ -103,6 +104,9 @@ export default function TodaySmsList({
   // refresh start from their own defaults.
   const [channelChoice, setChannels] = useState<Record<string, Channel>>({});
   const [textEdits, setTexts] = useState<Record<string, string>>({});
+  const [requested, setRequested] = useState<Record<string,boolean>>({});
+  const consentKey = (target: TodayTarget) => JSON.stringify([target.customerId,target.phone,target.patternText]);
+  const confirmed = (target: TodayTarget) => requested[consentKey(target)] === true;
   const [choices, setChoices] = useState<Record<string, boolean>>({});
   const selected = (target: TodayTarget) =>
     choices[target.customerId] ?? (target.likelihood === "high" && target.kind === "reorder");
@@ -261,6 +265,7 @@ export default function TodaySmsList({
       if (channel === "pattern") {
         reply = await postJson("/api/sms/pattern", {
           pattern: "followup",
+          requested: confirmed(target), preview: target.patternText,
           customerId: target.customerId,
           fromDailyList: true,
           expectedMobile: target.phone,
@@ -308,6 +313,10 @@ export default function TodaySmsList({
   }
 
   async function sendSelected() {
+    if (visible.some(t=>selected(t) && channelOf(t)==="pattern" && !confirmed(t))) {
+      setPauseNotice("برای هر یادآوری انتخاب‌شده، درخواست مشتری را تأیید کنید یا تیک آن مشتری را بردارید. هنوز پیامی ارسال نشد.");
+      return;
+    }
     setBusy("all");
     const { refresh, remaining } = await sendDailyQueue(visible.filter(selected), send);
     if (remaining) setPauseNotice(note => `${note} ارسال گروهی متوقف شد. برای ${number.format(remaining)} نفر بعدی درخواستی ثبت نشد.`);
@@ -359,7 +368,7 @@ export default function TodaySmsList({
       </div>
 
       <p className={styles.hint}>
-        فقط یادآوری‌های خرید مجدد با اولویت زیاد از ابتدا تیک دارند. گیرنده‌ها و متن را پیش از ارسال بررسی کنید.
+        اولویت زیاد فقط پیشنهاد برنامه است. برای هر یادآوری، درخواست مشتری را جداگانه تأیید کنید. تحویل را در تاریخچه ببینید.
       </p>
       {sendFeedback}
       {dismissalControls}
@@ -419,7 +428,7 @@ export default function TodaySmsList({
                     checked={channel === "pattern"}
                     onChange={() => setChannels((current) => ({ ...current, [target.customerId]: "pattern" }))}
                   />
-                  الگوی «یادآوری سفارش مجدد» (خط خدماتی؛ به همه می‌رسد)
+                  الگوی «یادآوری سفارش مجدد» · فقط به درخواست مشتری
                 </label>
                 <label>
                   <input
@@ -433,12 +442,18 @@ export default function TodaySmsList({
             ) : null}
 
             {channel === "pattern" ? (
-              <p className={styles.preview}>
-                {target.greeting.slice(0, 40)} گرامی، موعد سفارش مجدد لوازم مصرفی شما فرا رسیده است. برای ثبت سفارش با شماره{" "}
-                {contact || "…"} تماس بگیرید.
-                <br />
-                omidmed.com
-              </p>
+              <>
+                <p className={styles.preview}>{target.patternText.replace("{0}", () => target.greeting.slice(0, 40)).replace("{1}", () => contact.trim() || "…")}</p>
+                <label className={styles.pick}>
+                  <input type="checkbox" checked={confirmed(target)} disabled={!!busy}
+                    onChange={event => {
+                      const checked = event.target.checked;
+                      setRequested(old => ({...old, [consentKey(target)]:checked}));
+                      setPauseNotice("");
+                    }} />
+                  مشتری برای این شماره یادآوری خواسته و موعد آن رسیده است.
+                </label>
+              </>
             ) : (
               <>
                 <textarea
@@ -487,7 +502,7 @@ export default function TodaySmsList({
               <button
                 type="button"
                 className={styles.primary}
-                disabled={savingDismissal || Boolean(busy) || Boolean(result?.ok)}
+                disabled={savingDismissal || Boolean(busy) || Boolean(result?.ok) || (channel==="pattern" && !confirmed(target))}
                 onClick={() => sendOne(target)}
               >
                 {busy === target.customerId ? "در حال ارسال…" : `ارسال به ${target.phone ?? ""}`}

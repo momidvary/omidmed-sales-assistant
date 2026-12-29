@@ -265,6 +265,7 @@ export default async function ProspectIntroductions({ searchParams }: {
           <header className={styles.panelHeader}>
             <h2 id="intro-messages-heading">پیامک و تاریخچه</h2>
           </header>
+          <p className={styles.hint}>برای معرفی فقط از مسیر تبلیغاتی مجاز استفاده کنید. پیش از انتخاب «آشنایی با کیفیت پد»، عکس واقعی روکش و دوخت را برای پاسخ آماده کنید. اگر دریافت تبلیغات مسدود است، ارسال را تکرار نکنید.</p>
           {template.error ? (
             <p role="alert" className={sales.error}>متن ذخیره‌شده خوانده نشد. فعلاً متن پیشنهادی برنامه فعال است.</p>
           ) : <IntroTemplateEditor initialText={defaultText} />}

@@ -304,7 +304,7 @@ export async function loadTodayTargets(supabase: Supabase, limit = DAILY_SMS_TAR
   }
   const candidates = unique.length;
   const targets = unique.slice(0, limit);
-  const reorderPattern = configuredPatterns().some((pattern) => pattern.key === "followup");
+  const reorderPattern = configuredPatterns().find((pattern) => pattern.key === "followup");
 
   const items: TodayTarget[] = targets.map((target) => {
     const prediction = data.timing.get(target.customer.id);
@@ -324,7 +324,8 @@ export async function loadTodayTargets(supabase: Supabase, limit = DAILY_SMS_TAR
       note: target.note,
       draft: draftSmsText(target.kind, target.customer.name, target.topProduct),
       // The approved pattern only fits "time to reorder" messages.
-      patternAllowed: reorderPattern && target.kind === "reorder" && target.likelihood === "high",
+      patternText: reorderPattern?.text ?? "",
+      patternAllowed: !!reorderPattern && target.kind === "reorder" && target.likelihood === "high",
     };
   });
 

@@ -1,6 +1,5 @@
 // Melipayamak service-line patterns ("ارسال با الگو"). Pattern messages go out
-// on the shared service line, which reaches numbers that have blocked
-// promotional SMS. Each pattern's text is approved once in the Melipayamak
+// on the shared service line. Delivery still needs a provider receipt. Each pattern's text is approved once in the Melipayamak
 // panel; the app only sends its bodyId and the variable values.
 //
 // The texts below are what the user submits for approval. If Melipayamak
@@ -128,9 +127,35 @@ export function patternBodyId(
   return value ? null : pattern.defaultBodyId ?? null;
 }
 
+// Keep the panel's original 549008 text intact until the NEW body is approved.
+// Switch preview and provider ID together. An invalid override disables reminders.
+export const requestedReminderText =
+  "{0} گرامی، طبق درخواست شما، زمان یادآوری تأمین مجدد لوازم مصرفی فرا رسیده است. برای هماهنگی با واحد فروش امیدمد با شماره {1} تماس بگیرید.\nomidmed.com";
+
+export function reminderEligible(customer: {status: string; archived_at?: string | null}) {
+  return !customer.archived_at && !["lost","prospect"].includes(customer.status);
+}
+
+export function reminderConfirmed(requested: unknown, preview: unknown, pattern: PatternDefinition) {
+  return requested === true && preview === pattern.text;
+}
+
+function selectedDefinition(pattern: PatternDefinition, env: Record<string,string|undefined>) {
+  const variable = "MELIPAYAMAK_PATTERN_REQUESTED_REORDER";
+  const code = env[variable]?.trim();
+  if (pattern.key !== "followup" || !code) return pattern;
+  if (!/^[1-9]\d{0,11}$/.test(code) ||
+      SMS_PATTERNS.some(p => Number(code) === p.defaultBodyId || Number(code) === patternBodyId(p,env))) return null;
+  return { ...pattern, envVar: variable, defaultBodyId: undefined, text: requestedReminderText,
+    description: "فقط برای مشتری فعلی که این یادآوری را خواسته است." };
+}
+
 /** Patterns that have an approved bodyId configured on the server. */
 export function configuredPatterns(env: Record<string, string | undefined> = process.env) {
-  return SMS_PATTERNS.filter((pattern) => patternBodyId(pattern, env) !== null);
+  return SMS_PATTERNS.flatMap((base) => {
+    const pattern = selectedDefinition(base, env);
+    return pattern && patternBodyId(pattern, env) !== null ? [pattern] : [];
+  });
 }
 
 export function fillPatternText(pattern: PatternDefinition, args: string[]) {

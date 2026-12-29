@@ -61,6 +61,7 @@ export default function PatternSmsButtons({
   patterns,
   compact = false,
 }: Props) {
+  const [requested, setRequested] = useState(false);
   const [active, setActive] = useState<PatternOption | null>(null);
   const [values, setValues] = useState<Record<string, string>>({});
   const [loading, setLoading] = useState(false);
@@ -80,6 +81,7 @@ export default function PatternSmsButtons({
   }
 
   function open(pattern: PatternOption) {
+    setRequested(false);
     setActive(pattern);
     setResult(null);
     requestId.current = null;
@@ -118,7 +120,7 @@ export default function PatternSmsButtons({
   }
 
   async function send() {
-    if (!active || loading || locked) return;
+    if (!active || loading || locked || (active.key === "followup" && !requested)) return;
     setLoading(true);
     setResult(null);
     requestId.current ??= crypto.randomUUID();
@@ -130,6 +132,7 @@ export default function PatternSmsButtons({
           customerId,
           expectedMobile: customerId ? phone : undefined,
           pattern: active.key,
+          requested, preview: active.text,
           values,
           clientRequestId: requestId.current,
         }),
@@ -223,6 +226,12 @@ export default function PatternSmsButtons({
             <small>متن نهایی همان متنی است که ملی پیامک تأیید کرده است.</small>
           </div>
 
+          {active.key === "followup" && (
+            <label>
+              <input type="checkbox" checked={requested} onChange={event => setRequested(event.target.checked)} />
+              مشتری برای این شماره یادآوری خواسته و موعد آن رسیده است.
+            </label>
+          )}
           {settledInvoice ? (
             <p className={styles.error}>
               فاکتور {settledInvoice.number} پرداخت‌شده است ({settledInvoice.settled})؛ پیامک تسویه برایش فرستاده نمی‌شود.
@@ -230,7 +239,7 @@ export default function PatternSmsButtons({
           ) : null}
 
           <div className={styles.actions}>
-            <button className={styles.send} type="button" onClick={send} disabled={loading || locked || Boolean(settledInvoice)}>
+            <button className={styles.send} type="button" onClick={send} disabled={loading || locked || Boolean(settledInvoice) || (active.key === "followup" && !requested)}>
               {loading ? "در حال ارسال…" : locked ? "درخواست تکراری" : `ارسال به ${phone}`}
             </button>
             <button className={styles.cancel} disabled={loading} type="button" onClick={() => setActive(null)}>
