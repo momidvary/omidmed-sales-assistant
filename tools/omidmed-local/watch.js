@@ -370,6 +370,8 @@
   function stop() {
     if (!active) return;
     clearTimeout(active.timer);
+    active.observer?.disconnect();
+    document.removeEventListener("pointerdown", flush, true);
     active.badge.remove();
     try {
       chrome.runtime
@@ -386,8 +388,9 @@
     if (!out && !state.q) state.turn = crypto.randomUUID();
     state.q = out ? "" : (state.q + " " + txt).trim().slice(-800);
     state.badge.textContent = out
-      ? "● ثبت کاری امیدمد | توقف"
+      ? "● در حال ذخیرهٔ پاسخ | توقف"
       : "● سؤال تازه · افزونه را باز کنید | توقف";
+    const sentTurn = state.turn;
     chrome.runtime
       .sendMessage({
         type: "turn",
@@ -397,11 +400,48 @@
         txt,
       })
       .then((res) => {
-        if (!res?.ok && active === state) stop();
+        if (active !== state) return;
+        if (!res?.ok) return stop();
+        if (out && state.turn === sentTurn && !state.q)
+          state.badge.textContent = res.saved
+            ? "● پاسخ ثبت شد | توقف"
+            : "● پاسخ ذخیره نشد | توقف";
       })
       .catch(() => {
         if (active === state) stop();
       });
+  }
+  // Check only the pinned conversation. A seller can leave it long before
+  // the periodic scan. Flush on DOM insertion and before navigation clicks.
+  function flush(event) {
+    if (!active || event?.target === active.badge) return;
+    clearTimeout(active.timer);
+    tick();
+  }
+  function observeWhatsApp(state) {
+    state.observer = new MutationObserver((changes) => {
+      if (active !== state) return;
+      if (
+        changes.some((change) => {
+          const node =
+            change.target.nodeType === Node.ELEMENT_NODE
+              ? change.target
+              : change.target.parentElement;
+          return (
+            node &&
+            !node.closest(skip) &&
+            (change.type === "characterData" || change.addedNodes.length)
+          );
+        })
+      )
+        flush();
+    });
+    state.observer.observe(state.root, {
+      subtree: true,
+      childList: true,
+      characterData: true,
+    });
+    document.addEventListener("pointerdown", flush, true);
   }
   function tick() {
     try {
@@ -425,8 +465,23 @@
         return;
       }
       for (const row of data.items.slice(pos + 1)) {
+        if (active.seen.has(row.id)) {
+          active.last = row.id;
+          continue;
+        }
+        // WhatsApp sometimes appends an empty shell before the message text.
+        // Leave the cursor behind it briefly, never skip across an unknown row.
+        if (
+          active.observer &&
+          row === data.items.at(-1) &&
+          !row.body?.innerText?.trim()
+        ) {
+          if (active.pending?.id !== row.id)
+            active.pending = { id: row.id, until: Date.now() + 3000 };
+          if (Date.now() < active.pending.until) break;
+        }
+        active.pending = undefined;
         active.last = row.id;
-        if (active.seen.has(row.id)) continue;
         active.seen.add(row.id);
         const txt = textOf(row);
         if (!txt) {
@@ -440,7 +495,75 @@
       stop();
     }
   }
-  globalThis.omidmedWatcher = (action, mobile, side) => {
+  // Explicit, read-only recovery for one selected sample. A new capture
+  // session cannot establish a previous contact's identity. Require a unique
+  // exact question and a seller review, never link or save automatically.
+  function recover(request) {
+    if (
+      !active ||
+      active.session !== request?.session ||
+      location.hostname !== "web.whatsapp.com"
+    )
+      return { error: "inactive" };
+    flush();
+    if (!active) return { error: "inactive" };
+    const data = scan();
+    if (
+      !data ||
+      data.root !== active.root ||
+      data.peer !== active.peer ||
+      !sameAnchor(data.anchor, active.anchor) ||
+      !data.items.some((row) => row.id === active.last)
+    )
+      return { error: "inactive" };
+    const rows = data.items.slice(-30);
+    const normalize = (s) =>
+      s
+        .replace(/[۰-۹٠-٩]/g, (d) =>
+          String(d.charCodeAt(0) - (d.charCodeAt(0) > 1750 ? 1776 : 1632)),
+        )
+        .replace(/\s+/g, " ")
+        .trim();
+    const question = normalize(request.question);
+    if (
+      !question ||
+      question.length >= 800 ||
+      /\[(شماره|خصوصی|نشانی)\]/.test(question) ||
+      salesAdvisor.sensitive(question)
+    )
+      return { error: "ambiguous" };
+    const matches = [];
+    for (let i = 0; i < rows.length; i++) {
+      let text = "";
+      for (let j = i; j < rows.length; j++) {
+        const row = rows[j];
+        if (row.out !== false || !row.body) break;
+        const part = normalize(row.body.innerText);
+        if (!part || salesAdvisor.sensitive(part)) break;
+        text = text ? text + " " + part : part;
+        if (!question.startsWith(text)) break;
+        if (text === question) {
+          matches.push(j);
+          break;
+        }
+      }
+    }
+    if (matches.length !== 1) return { error: "ambiguous" };
+    const parts = [];
+    for (const row of rows.slice(matches[0] + 1)) {
+      if (row.out === false && row.body) break;
+      const text = row.body?.innerText.trim();
+      if (row.out !== true || !text || salesAdvisor.sensitive(text))
+        return { error: "unsafe" };
+      parts.push(text);
+    }
+    const reply = parts.join("\n");
+    if (!reply || reply.length > 800 || salesAdvisor.sensitive(reply))
+      return { error: "unsafe" };
+    return { reply };
+  }
+  globalThis.omidmedWatcher = (action, mobile, side, request) => {
+    if (action === "recover") return recover(request);
     if (action === "stop") stop();
     if ((action === "start" || action === "includeLast") && !active) {
       if (side && side !== "right" && side !== "left")
@@ -474,6 +597,7 @@
         q: "",
         session: crypto.randomUUID(),
       };
+      if (location.hostname === "web.whatsapp.com") observeWhatsApp(active);
       if (action === "includeLast") {
         const pending = [];
         for (const row of data.items.slice(-5).reverse()) {
@@ -502,7 +626,7 @@
       session: active?.session,
       turn: active?.turn,
       mismatch: !!(mobile && phone && "0" + phone[1] !== mobile),
-      question: active?.q || "",
+      question: active?.pending ? "" : active?.q || "",
     };
   };
   window.addEventListener("pagehide", stop);

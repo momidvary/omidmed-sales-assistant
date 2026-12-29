@@ -49,7 +49,11 @@ function display() {
       new Date(x.at).toLocaleDateString("fa-IR") +
       " · " +
       (x.evidence ? "فاکتور مرتبط هلو · " : "") +
-      (x.approved ? "تأییدشده" : "در انتظار بازبینی") +
+      (x.approved
+        ? "تأییدشده"
+        : x.reply
+          ? "پاسخ ثبت شد · در انتظار بازبینی"
+          : "پاسخ ثبت نشده") +
       "\n" +
       x.question.slice(0, 110) +
       "\n";
@@ -64,8 +68,57 @@ function display() {
         if (x.id === editing) edit();
       }
     };
-    article.append(btn, " ", del);
+    article.append(btn, " ");
+    if (!x.approved && !x.reply && !x.private && x.channel === "واتساپ") {
+      const recover = document.createElement("button");
+      recover.textContent = "یافتن پاسخ در همین چت";
+      recover.onclick = () => recoverAnswer(x);
+      article.append(recover, " ");
+    }
+    article.append(del);
     $("samples").append(article);
+  }
+}
+async function recoverAnswer(sample) {
+  if (!running || via !== "واتساپ")
+    return notify(
+      "همان گفت‌وگوی کاری را در واتساپ وب باز کنید، ثبت را روشن کنید و دوباره این دکمه را بزنید.",
+    );
+  if (
+    !confirm(
+      "این نمونه برای همین مخاطب است؟ با اطلاع طرفین، برای پیدا کردن پاسخ تا ۳۰ پیام آخرِ بارگذاری‌شده در همین چت بررسی می‌شود.",
+    )
+  )
+    return;
+  try {
+    const [{ result }] = await chrome.scripting.executeScript({
+      target: { tabId: tab.id },
+      func: (request) =>
+        globalThis.omidmedWatcher("recover", undefined, undefined, request),
+      args: [{ session, question: sample.question }],
+    });
+    if (result?.error === "inactive")
+      return notify("ثبت متوقف شده یا چت تغییر کرده است.");
+    if (!result?.reply)
+      return notify(
+        result?.error === "ambiguous"
+          ? "سؤال یکتا پیدا نشد. سؤال و جواب را در همین چت روی صفحه بیاورید یا پاسخ را در بازبینی وارد کنید."
+          : "پاسخ متنی قابل تفکیک و غیرحساس پیدا نشد. از بازبینی استفاده کنید.",
+      );
+    if (!(await send({ type: "list", session }))) return;
+    const latest = rows.find((x) => x.id === sample.id);
+    if (!latest || latest.approved || latest.question !== sample.question)
+      return notify("نمونه تغییر کرده است. دوباره فهرست را بررسی کنید.");
+    edit(latest);
+    if (!latest.reply) field("reply", redact(result.reply));
+    $("reply").scrollIntoView({ block: "center" });
+    notify(
+      latest.reply
+        ? "پاسخ قبلاً ثبت شده است."
+        : "پاسخ پیدا شد. مخاطب و متن را بررسی کنید و فقط اگر درست است «تأیید و ذخیره» را بزنید.",
+    );
+  } catch {
+    notify("دسترسی به همین چت ممکن نشد. از بازبینی استفاده کنید.");
   }
 }
 async function send(msg) {

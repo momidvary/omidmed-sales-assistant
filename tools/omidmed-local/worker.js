@@ -136,7 +136,19 @@ chrome.runtime.onMessage.addListener((msg, sender, respond) => {
     return false;
   change((rows) => update(rows, msg, panel, via))
     .then(async (rows) => {
-      if (!panel) return respond({ ok: true });
+      if (!panel) {
+        const saved =
+          msg.type === "turn" &&
+          rows.some(
+            (row) =>
+              row.id === msg.turn &&
+              row.session === msg.session &&
+              !row.approved &&
+              !row.private &&
+              (msg.out ? !!row.reply : !!row.question),
+          );
+        return respond({ ok: true, saved });
+      }
       const link = msg.session ? await context(msg.session) : null;
       respond({ ok: true, rows, sales: link?.sales });
     })
