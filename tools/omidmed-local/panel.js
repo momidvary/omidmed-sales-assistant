@@ -185,7 +185,7 @@ async function watch(action) {
   try {
     await chrome.scripting.executeScript({
       target: { tabId: tab.id },
-      files: ["watch.js"],
+      files: ["advisor.js", "watch.js"],
     });
     const [row] = await chrome.scripting.executeScript({
       target: { tabId: tab.id },
@@ -233,10 +233,13 @@ async function watch(action) {
     notify(
       !row.result.readable
         ? (explanations[row.result.reason] || "چت قابل تشخیص نیست.") +
-            " برای روش دستی فقط متن تازه را انتخاب و افزونه را باز کنید."
-        : row.result.skipped
-          ? "ثبت روشن است. متن آخر از نقل‌قول یا رسانه جدا نشد. پیام تازهٔ بعدی ثبت می‌شود."
-          : "",
+            " برای روش دستی فقط متن تازه را انتخاب و افزونه را باز کنید." +
+            (row.result.diagnostic ? " کد بررسی " + row.result.diagnostic : "")
+        : row.result.sensitive
+          ? "ثبت روشن است. پیام حساس کنار گذاشته شد و در نمونه‌ها ذخیره نشد."
+          : row.result.skipped
+            ? "ثبت روشن است. متن آخر از نقل‌قول یا رسانه جدا نشد. پیام تازهٔ بعدی ثبت می‌شود."
+            : "",
     );
   } catch {
     notify("امکان دسترسی به این صفحه نیست. ثبت دستی در دسترس است.");
@@ -271,7 +274,12 @@ async function init() {
       target: { tabId: tab.id },
       func: () => String(getSelection()).slice(0, 800),
     });
-    if (s.result && !$("question").value && !editing) {
+    if (
+      s.result &&
+      !salesAdvisor.sensitive(s.result) &&
+      !$("question").value &&
+      !editing
+    ) {
       field("question", redact(s.result));
       offer();
     }

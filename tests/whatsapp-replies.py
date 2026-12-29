@@ -10,6 +10,7 @@ with sync_playwright() as p:
         content_type="text/html; charset=utf-8",
         body='<div id="main"><div data-testid="conversation-panel-messages" id="list"></div></div>'))
     page.goto("https://web.whatsapp.com/")
+    page.add_script_tag(path=str(watch.with_name("advisor.js")))
     page.add_script_tag(path=str(watch))
     page.evaluate("""() => {
       window.turns=[];
@@ -57,5 +58,46 @@ with sync_playwright() as p:
         page.evaluate('peer=>{reset();add(body("ignore"),false,peer)}', peer)
         assert page.evaluate('omidmedWatcher("includeLast").reason') == "group"
         assert not page.evaluate("turns")
+    # WhatsApp variations: opaque message key, secondary participant, ID on a
+    # display:contents wrapper, and ID-free bubbles with a private contact header.
+    page.evaluate("""() => {
+      reset();
+      list.innerHTML='<div style="display:contents" data-id="false_123@lid_a:b+/=_456@lid"><div class="message-in">'+body("new")+'</div></div>';
+    }""")
+    assert page.evaluate('omidmedWatcher("includeLast").question') == "new"
+    page.evaluate("""() => {
+      reset();
+      window.plain=(text,out=false)=>{
+        const row=document.createElement("div");
+        row.className=out?"message-out":"message-in";
+        row.innerHTML=body(text);list.append(row);
+      };
+      plain("should not be read");
+    }""")
+    missing = page.evaluate('omidmedWatcher("includeLast")')
+    assert missing["reason"] == "identity" and missing["diagnostic"].startswith("W2")
+    assert not page.evaluate('turns')
+    page.evaluate("""() => {
+      reset();
+      document.querySelector("#main").insertAdjacentHTML("afterbegin",'<header><span title="Customer">Customer</span><span>click here for contact info</span></header>');
+      plain("older");
+      plain("بانک مقصد نمونه، صاحب سپرده نمونه");
+    }""")
+    state=page.evaluate('omidmedWatcher("includeLast")')
+    assert state["running"] and state["sensitive"] and not state["question"]
+    assert "Customer" not in str(state) and not page.evaluate('turns')
+    page.evaluate('document.querySelector("header span:last-child").textContent="typing…"')
+    page.evaluate('plain("پد دارید؟");plain("چند جفت؟",true);omidmedWatcher("status")')
+    assert page.evaluate("turns")==[[False,"پد دارید؟"],[True,"چند جفت؟"]]
+    page.evaluate('plain("رسید انتقال آزمایشی");omidmedWatcher("status")')
+    assert len(page.evaluate("turns"))==2
+    page.evaluate('document.querySelector("header span").title="Someone else";plain("different chat")')
+    assert not page.evaluate('omidmedWatcher("status").running')
+    assert len(page.evaluate("turns"))==2
+    page.evaluate('reset();plain("group");document.querySelector("header span:last-child").textContent="click here for group info"')
+    assert page.evaluate('omidmedWatcher("includeLast").reason')=="group"
+    assert not page.evaluate('turns')
+    page.evaluate('reset();document.querySelector("header").remove();add(body("new"));list.firstChild.dataset.id="false_123@lid_extra/part+_456@lid"')
+    assert page.evaluate('omidmedWatcher("includeLast").question')=="new"
     browser.close()
     print("WhatsApp reply, ambiguous text, change of peer and group checks passed")

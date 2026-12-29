@@ -32,12 +32,152 @@
     );
     return candidates.length === 1 ? candidates[0] : null;
   }
-  let problem;
+  let problem, diagnostic;
   function failed(reason) {
     problem = reason;
     return null;
   }
+
+  const directionSelector =
+    ".message-in,.message-out,[data-testid=msg-in],[data-testid=msg-out]";
+  const groupAddress =
+    /@(?:g\.us|broadcast|newsletter|group|community)(?:_|$)/i;
+  // Only parse direction and JID. The rest of the message key is opaque,
+  // and can include a participant suffix, "+", "/" or ":".
+  const keyPattern =
+    /^(true|false)_(\d+(?::\d+)?@(?:c\.us|s\.whatsapp\.net|lid))_(\S+)$/;
+  function visible(node) {
+    // Some builds put data-id on a wrapper with display:contents.
+    return (
+      node &&
+      !node.closest("[hidden],[aria-hidden=true]") &&
+      (node.getClientRects().length ||
+        node.querySelector(directionSelector + "," + waText)?.getClientRects()
+          .length)
+    );
+  }
+  function contactAnchor(main) {
+    const header = main.querySelector("header");
+    if (!visible(header)) return null;
+    const label = header.querySelector(
+      "[data-testid=conversation-info-header-chat-title], [data-testid=conversation-title], span[title], span[dir=auto]",
+    );
+    if (!visible(label)) return null;
+    const title = (label.title || label.innerText || "").trim();
+    if (!title) return null;
+    // A name alone cannot establish that this is a one-to-one conversation.
+    const cues = [...header.querySelectorAll("span,div,[aria-label]")].filter(
+      (el) => el !== label && !el.contains(label) && visible(el),
+    );
+    const direct = cues.some((el) =>
+      [el.title, el.getAttribute("aria-label"), el.innerText].some((t) =>
+        /^(?:click here for contact info|contact info|برای (?:دیدن|مشاهدهٔ?) اطلاعات مخاطب (?:اینجا )?(?:کلیک|ضربه) (?:کنید|بزنید)|اطلاعات مخاطب)$/i.test(
+          t?.trim() || "",
+        ),
+      ),
+    );
+    return { header, label, title, direct };
+  }
+  function scanWhatsApp(root) {
+    const main = root.closest("#main") || root;
+    const header = main.querySelector("header");
+    if (
+      header &&
+      /click here for group info|group info|اطلاعات گروه|مشخصات گروه/i.test(
+        header.innerText,
+      )
+    )
+      return failed("group");
+    const isRow = (node) =>
+      visible(node) && !node.closest(skip) && !node.closest(quote);
+    const marked = [
+      ...root.querySelectorAll("[data-id],[data-message-id],[data-msg-id]"),
+    ].filter(isRow);
+    const directions = [...root.querySelectorAll(directionSelector)]
+      .filter(isRow)
+      .filter((el) => !el.parentElement?.closest(directionSelector));
+    const parsed = [];
+    let unfamiliar = false;
+    for (const node of marked) {
+      const raw =
+        node.dataset.id || node.dataset.messageId || node.dataset.msgId || "";
+      if (groupAddress.test(raw)) return failed("group");
+      const match = keyPattern.exec(raw);
+      if (!match) {
+        if (/^(?:true|false)_/.test(raw)) unfamiliar = true;
+        continue;
+      }
+      const [, flag, peer] = match;
+      const out = flag === "true";
+      const opposite = out
+        ? ".message-in,[data-testid=msg-in]"
+        : ".message-out,[data-testid=msg-out]";
+      if (
+        node.closest(opposite) ||
+        [...node.querySelectorAll(opposite)].some((el) => !el.closest(quote))
+      )
+        return failed("direction");
+      parsed.push({ peer, id: raw, out, node });
+    }
+    const peers = new Set(parsed.map((row) => row.peer));
+    if (peers.size > 1) return failed("mixed");
+    const anchor = contactAnchor(main);
+    // Only structural flags go to the popup. No names, DOM, text, or IDs.
+    diagnostic = [
+      "W2",
+      marked.length ? "I" : "-",
+      parsed.length ? "K" : "-",
+      directions.length ? "D" : "-",
+      anchor?.direct ? "C" : anchor ? "H" : "-",
+      unfamiliar ? "U" : "-",
+    ].join("");
+    const uncovered = directions.some(
+      (el) => !parsed.some((r) => r.node.contains(el) || el.contains(r.node)),
+    );
+    if (parsed.length && !unfamiliar && !uncovered) {
+      return {
+        root,
+        peer: parsed[0].peer,
+        items: parsed.map(({ id, peer, out, node }) => ({
+          id,
+          peer,
+          out,
+          body: replyBody(node),
+        })),
+      };
+    }
+    // When row IDs are unavailable, pin the same visible contact and exact
+    // message elements for this session. Never infer identity from text alone.
+    // "typing…" can temporarily replace the private contact hint.
+    // Keep an existing session only with the same header and last bubble.
+    const pinned =
+      active?.anchor &&
+      sameAnchor(active.anchor, anchor) &&
+      directions.includes(active.last);
+    if ((!anchor?.direct && !pinned) || !directions.length)
+      return failed("identity");
+    const items = [];
+    for (const el of directions) {
+      const out = el.matches(".message-out,[data-testid=msg-out]");
+      if (out === el.matches(".message-in,[data-testid=msg-in]"))
+        return failed("direction");
+      const rowKey = el.closest("[data-id]")?.dataset.id || "";
+      if (/^(?:true|false)_/.test(rowKey) && out !== rowKey.startsWith("true_"))
+        return failed("direction");
+      items.push({ id: el, out, body: replyBody(el) });
+    }
+    return { root, peer: parsed[0]?.peer || "", anchor, items };
+  }
+  function sameAnchor(before, after) {
+    if (!before || !after) return before === after;
+    return (
+      before.header === after.header &&
+      before.label === after.label &&
+      before.title === after.title
+    );
+  }
   function scan() {
+    diagnostic = "";
     const wa = location.hostname === "web.whatsapp.com";
     const root = wa
       ? document.querySelector(
@@ -56,57 +196,37 @@
       )
     )
       return failed("group");
+    if (wa) return scanWhatsApp(root);
     const items = [];
-    const selector = wa ? "[data-id]" : ".bubble[data-peer-id][data-mid]";
-    for (const node of root.querySelectorAll(selector)) {
+    for (const node of root.querySelectorAll(
+      ".bubble[data-peer-id][data-mid]",
+    )) {
       if (!node.getClientRects().length || node.closest(skip)) continue;
-      let id, peer, out, body;
-      if (wa) {
-        const raw = node.dataset.id;
-        if (node.closest(quote)) continue;
-        if (/^(?:true|false)_.*@(?:g\.us|broadcast|newsletter)_/.test(raw))
-          return failed("group");
-        const m =
-          /^(true|false)_(\d+(?::\d+)?@(?:c\.us|s\.whatsapp\.net|lid))_([a-zA-Z0-9_.=-]+)$/.exec(
-            raw,
-          );
-        if (!m) {
-          if (/^(?:true|false)_/.test(raw)) return failed("identity");
-          continue;
-        }
-        peer = m[2];
-        id = raw;
-        out = m[1] === "true";
-        const opposite = out ? ".message-in" : ".message-out";
-        if (
-          node.closest(opposite) ||
-          [...node.querySelectorAll(opposite)].some((el) => !el.closest(quote))
-        )
-          return failed("direction");
-        body = replyBody(node);
-      } else {
-        peer = node.dataset.peerId;
-        if (!/^[1-9]\d*$/.test(peer)) return failed("identity");
-        id = node.dataset.mid;
-        out = node.classList.contains("is-out");
-        if (out === node.classList.contains("is-in"))
-          return failed("direction");
-        body = node.querySelector(".message");
-        if (body && (body.closest(skip) || body.querySelector(quote)))
-          body = null;
-      }
-      // An unreadable bubble is a boundary. Never skip backwards over it
-      // to import an earlier unanswered question or associate an old reply.
+      const peer = node.dataset.peerId;
+      if (!/^[1-9]\d*$/.test(peer)) return failed("identity");
+      const id = node.dataset.mid;
+      const out = node.classList.contains("is-out");
+      if (out === node.classList.contains("is-in")) return failed("direction");
+      let body = node.querySelector(".message");
+      if (body && (body.closest(skip) || body.querySelector(quote)))
+        body = null;
       items.push({ peer, id, out, body });
     }
     if (!items.length) return failed("identity");
     if (new Set(items.map((x) => x.peer)).size !== 1) return failed("mixed");
-    if (!wa && (!items.some((x) => x.out) || !items.some((x) => !x.out)))
+    if (!items.some((x) => x.out) || !items.some((x) => !x.out))
       return failed("direction");
     return { root, peer: items[0].peer, items };
   }
+  // Suppress sensitive messages in the isolated tab, before any runtime
+  // message, popup preview or local sample. Never look back past one.
   function textOf(row) {
-    return row.body?.innerText?.trim().slice(0, 800) || "";
+    const text = row.body?.innerText?.trim() || "";
+    if (text && salesAdvisor.sensitive(text)) {
+      active.sensitive = true;
+      return "";
+    }
+    return text.slice(0, 800);
   }
   function boundary() {
     active.turn = undefined;
@@ -128,6 +248,7 @@
   function capture(out, txt) {
     const state = active;
     if (out && !state.turn) return;
+    state.sensitive = false;
     state.skipped = false;
     if (!out && !state.q) state.turn = crypto.randomUUID();
     state.q = out ? "" : (state.q + " " + txt).trim().slice(-800);
@@ -157,6 +278,7 @@
         !data ||
         active.root !== data.root ||
         active.peer !== data.peer ||
+        !sameAnchor(active.anchor, data.anchor) ||
         active.url !== location.href ||
         Date.now() > active.until ||
         !active.badge.isConnected
@@ -189,7 +311,8 @@
     if (action === "stop") stop();
     if ((action === "start" || action === "includeLast") && !active) {
       const data = scan();
-      if (!data) return { running: false, readable: false, reason: problem };
+      if (!data)
+        return { running: false, readable: false, reason: problem, diagnostic };
       const badge = document.createElement("button");
       badge.type = "button";
       badge.textContent = "● ثبت کاری امیدمد | توقف";
@@ -200,10 +323,13 @@
       active = {
         root: data.root,
         peer: data.peer,
+        anchor: data.anchor,
         url: location.href,
         badge,
         until: Date.now() + 8 * 3600000,
-        seen: new Set(data.items.map((x) => x.id)),
+        seen: data.anchor
+          ? new WeakSet(data.items.map((x) => x.id))
+          : new Set(data.items.map((x) => x.id)),
         last: data.items.at(-1).id,
         q: "",
         session: crypto.randomUUID(),
@@ -232,6 +358,7 @@
       running: !!active,
       readable: true,
       skipped: !!active?.skipped,
+      sensitive: !!active?.sensitive,
       session: active?.session,
       turn: active?.turn,
       mismatch: !!(mobile && phone && "0" + phone[1] !== mobile),
